@@ -20,7 +20,7 @@ installs via `install.sh`. Both converge on the shared `~/.kiro/` surfaces
 
 ## Requirements
 
-- **Zensu CLI ≥ 0.2.0** (`zensu --version`) on `PATH` — the plugin drives Zensu
+- **Zensu CLI 0.22.0 or later** (`zensu --version`) on `PATH` — the plugin drives Zensu
   through it. Install: `curl -fsSL https://zensu.dev/install.sh | sh`, then
   `zensu auth login` (see [Authentication](#authentication)).
 - **Kiro CLI ≥ 2.6** (`kiro-cli`) and/or **Kiro IDE ≥ 0.9**
@@ -328,8 +328,8 @@ security and design context. The context board records these API retrievals by p
 ## Automatic work capture
 
 Agreed implementation goals and new clean commits can be reported through personal
-CLI OAuth in direct or workflow mode. Automatic capture requires Zensu CLI 0.11.0
-or newer. Acceptance and revocation remain human web
+CLI OAuth in direct or workflow mode. Automatic capture requires Zensu CLI 0.22.0
+or later and names that minimum when the CLI is missing or too old. Acceptance and revocation remain human web
 decisions. See [capture behavior and host limits](docs/ai-work-capture.md).
 
 ## Automatic feature context
