@@ -6,6 +6,21 @@ All notable changes to zensu-kiro are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-11-30
+
+### Added
+
+- **ai-work**: Print one fixed message per capture failure (#51)
+
+### Fixed
+
+- **security-review**: Port upstream's claim, review and free-text rules (#48)
+- Resolve feature UUIDs in bootstrap, ghost-scan and the zensu-plm prompts (#49)
+- **security-review**: Resolve a KEY-N id or slug to the feature UUID in Step 1 (#47)
+- **ai-work**: Name the CLI install guide by its installed path in the preflight hint (#46)
+- **implement**: Resolve a KEY-N id or slug to the feature UUID in Step 1 (#44)
+- **install**: Ship the docs that skills and agents cite, at the plugin root (#45)
+
 ## [0.7.6] - 2026-11-20
 
 ### Fixed
