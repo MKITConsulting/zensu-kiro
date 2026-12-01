@@ -94,6 +94,84 @@ check "P9 the ghost-scan pattern of both prompts links each journey step to a fe
   "$(lacks "$CLI_WHOLE" 'map drafted journeys to the new feature IDs')" \
   "$(lacks "$IDE_WHOLE" 'map drafted journeys to the new feature IDs')")"
 
+LIST_LINE="- \`zensu features list\` — List features (\`--product\` **required**, optional \`--status\` and \`--json\`). With \`--json\` the CLI reads every page and prints one \`{data, total, page, perPage}\` envelope: each \`data\` entry's \`id\` is the feature **UUID**, beside its \`number\`, \`slug\`, \`title\` and \`status\`."
+list_line_compact_free() { grep -F -- '- `zensu features list` —' "$1" | grep -qF -- '--compact' && echo FAIL || echo PASS; }
+check "P10 the features list line of both prompts names --json and the envelope fields a UUID lookup reads, and no --compact" "$(all \
+  "$(has "$CLI_WHOLE" "$LIST_LINE")" \
+  "$(has "$IDE_WHOLE" "$LIST_LINE")" \
+  "$(list_line_compact_free "$PLM_CLI")" \
+  "$(list_line_compact_free "$PLM_IDE")")"
+
+PROMOTE_LINE="- \`zensu subfeatures promote <feature-uuid> <subfeature-uuid>\` — Promote a subfeature to a standalone feature. \`<subfeature-uuid>\` is the child's \`id\` in \`zensu subfeatures list <feature-uuid> --json\`; a slug or \`KEY-N\` id is rejected with HTTP 400 \`invalid subfeature id\`."
+check "P11 the subfeatures promote line of both prompts takes the subfeature UUID from the subfeatures list and names the HTTP 400 for anything else" "$(all \
+  "$(has "$CLI_WHOLE" "$PROMOTE_LINE")" \
+  "$(has "$IDE_WHOLE" "$PROMOTE_LINE")" \
+  "$(lacks "$CLI_WHOLE" '<sub-id>')" \
+  "$(lacks "$IDE_WHOLE" '<sub-id>')")"
+
+TYPE_TEXT='Optional: `--type` (`public`|`internal`|`hybrid`)'
+check "P12 the products create line of both prompts lists the --type values the CLI documents" "$(all \
+  "$(has "$CLI_WHOLE" "$TYPE_TEXT")" \
+  "$(has "$IDE_WHOLE" "$TYPE_TEXT")" \
+  "$(lacks "$CLI_WHOLE" 'public_product')" \
+  "$(lacks "$IDE_WHOLE" 'public_product')")"
+
+CREATE_LINE="- \`zensu features create\` — Create a new feature (\`--product\`, \`--component\` and \`--title\` **required**, optional \`--slug\` and \`--status\`). \`--component\` takes a component **UUID**: an \`id\` in the \`components\` array of \`zensu journeys suggest --product <id> --json\`."
+HYBRID_CREATE='run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` — it is genuinely unbuilt'
+HYBRID_SOURCE="Each \`<component-uuid>\` is an \`id\` in the \`components\` array of \`zensu journeys suggest --product <product-id> --json\`. If no listed component fits a plan item, ask the user which component to use instead of guessing."
+TRIAGE_ROW='**hybrid** — ghost-scan, then `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` for plan items the scan did not match'
+RULE8_APPLY='run `zensu ghost apply <scan-id> --product <product-id> --enrich-existing`'
+create_flags() { spans_have "$1" '`zensu features create [^`]*`' '--product <product-id>' '--component <component-uuid>' '--title <title>'; }
+ghost_flags() { spans_have "$1" '`zensu ghost (candidates|batch|apply) [^`]*`' '--product <'; }
+check "P13 both prompts run features create with the required --product, --component and --title, name the component UUID source, ask when no component fits, and run every ghost candidates, batch and apply call with --product" "$(all \
+  "$(has "$CLI_WHOLE" "$CREATE_LINE")" \
+  "$(has "$IDE_WHOLE" "$CREATE_LINE")" \
+  "$(has "$CLI_WHOLE" "$HYBRID_CREATE")" \
+  "$(has "$IDE_WHOLE" "$HYBRID_CREATE")" \
+  "$(has "$CLI_WHOLE" "$HYBRID_SOURCE")" \
+  "$(has "$IDE_WHOLE" "$HYBRID_SOURCE")" \
+  "$(has "$CLI_WHOLE" "$TRIAGE_ROW")" \
+  "$(has "$IDE_WHOLE" "$TRIAGE_ROW")" \
+  "$(has "$CLI_WHOLE" "$RULE8_APPLY")" \
+  "$(has "$IDE_WHOLE" "$RULE8_APPLY")" \
+  "$(create_flags "$CLI_WHOLE")" \
+  "$(create_flags "$IDE_WHOLE")" \
+  "$(ghost_flags "$CLI_WHOLE")" \
+  "$(ghost_flags "$IDE_WHOLE")")"
+
+check "P14 the create and ghost span checks pass complete commands and fail a create without its required flags, a ghost apply without --product, or text without the command" "$(all \
+  "$(create_flags 'Run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned`.')" \
+  "$([ "$(create_flags 'Run `zensu features create --status planned`.')" = FAIL ] && echo PASS || echo FAIL)" \
+  "$([ "$(create_flags 'Run `zensu features create --product <product-id> --title <title>`.')" = FAIL ] && echo PASS || echo FAIL)" \
+  "$([ "$(create_flags "Run \`$FEATURES_CMD\`.")" = FAIL ] && echo PASS || echo FAIL)" \
+  "$(ghost_flags 'Run `zensu ghost apply <scan-id> --product <id> --enrich-existing`.')" \
+  "$([ "$(ghost_flags 'Run `zensu ghost apply --enrich-existing`.')" = FAIL ] && echo PASS || echo FAIL)")"
+
+both() { all "$(has "$CLI_WHOLE" "$1")" "$(has "$IDE_WHOLE" "$1")"; }
+P15_SUBADD='- `zensu subfeatures add <feature-uuid>` — Add a child feature (`--title` **required**)'
+P15_SPLIT="- \`zensu features split <feature-uuid>\` — Split a feature into multiple children (\`--children\` **required**: a JSON array of \`{\"title\", \"slug\"}\` objects, one per child)"
+P15_TIERS='- `zensu tiers create --product <id>` — Create a pricing tier (`--name`, `--slug` and `--tier-order` **required**; `--tier-order` ascends from 1, the lowest tier)'
+P15_SETF="- \`zensu tiers set-feature <feature-uuid>\` — Assign features to tiers (\`--tiers\` **required**: a JSON array of \`{\"tierId\", \"gatingType\"}\` entries with hard|soft|preview gating; each \`tierId\` is an \`id\` in \`zensu tiers list --product <id> --json\`)"
+P15_JOURNEY='- `zensu journeys create --product <id>` — Create a user journey (`--title` **required**; optional `--slug`, `--type`, `--priority` and `--persona`)'
+P15_VISION='- `zensu products vision-create` — Store a vision document (`--title` **required**; the document through `--content-file <path>`; `--source` studio|import|claude-code)'
+check "P15 the catalog write lines of both prompts name the required flags of subfeatures add, features split, tiers create, tiers set-feature, journeys create and products vision-create" "$(all \
+  "$(both "$P15_SUBADD")" \
+  "$(both "$P15_SPLIT")" \
+  "$(both "$P15_TIERS")" \
+  "$(both "$P15_SETF")" \
+  "$(both "$P15_JOURNEY")" \
+  "$(both "$P15_VISION")")"
+
+P16_APPROVE="- \`zensu ghost approve <scan-id> <candidate-id> --product <id>\` — Approve a single scan candidate; \`<candidate-id>\` is the entry's \`id\` in \`zensu ghost candidates <scan-id> --product <id>\`, never a slug or a row number"
+P16_REJECT="- \`zensu ghost reject <scan-id> <candidate-id> --product <id>\` — Reject a single scan candidate; \`<candidate-id>\` is the entry's \`id\` in \`zensu ghost candidates <scan-id> --product <id>\`, never a slug or a row number"
+P16_BATCH="- \`zensu ghost batch <scan-id> --product <id>\` — Batch approve/reject candidates (\`--approve-ids\` and \`--reject-ids\`: JSON arrays of candidate UUIDs, each an entry's \`id\` in \`zensu ghost candidates\`; optional \`--reject-reason\`)"
+check "P16 both prompts name the candidate UUID source on ghost approve, reject and batch, and the hybrid step single-quotes the plan title" "$(all \
+  "$(both "$P16_APPROVE")" \
+  "$(both "$P16_REJECT")" \
+  "$(both "$P16_BATCH")" \
+  "$(both "Pass the plan item's title as one single-quoted argument and write every ")" \
+  "$(both 'never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.')")"
+
 echo "----"
 echo "test-plm-feature-uuid: $PASS PASS / $FAIL FAIL"
 [ "$FAIL" -eq 0 ]

@@ -21,9 +21,32 @@ raw_section() {
 }
 section() { raw_section "$1" "$2" | tr -s '[:space:]' ' '; }
 
-export FEATURE_CMD_RE='zensu (features (get|update|status|revision|history|split|merge|deprecate)|subfeatures (add|list|promote)|security (classify|analyze|validate|add-test|review|suggest-tests|threat-model)|tiers set-feature|link (test|docs|source)|doc gen-context) <[^>]*>'
+spans_have() {
+  local spans literal
+  spans="$(printf '%s\n' "$1" | grep -oE -- "$2")"
+  [ -n "$spans" ] || { echo FAIL; return; }
+  shift 2
+  for literal in "$@"; do
+    printf '%s\n' "$spans" | grep -qvF -- "$literal" && { echo FAIL; return; }
+  done
+  echo PASS
+}
+spans_lack() {
+  local spans literal
+  spans="$(printf '%s\n' "$1" | grep -oE -- "$2")"
+  [ -n "$spans" ] || { echo FAIL; return; }
+  shift 2
+  for literal in "$@"; do
+    printf '%s\n' "$spans" | grep -qF -- "$literal" && { echo FAIL; return; }
+  done
+  echo PASS
+}
+
+export FEATURE_CMD_RE='zensu (features (get|update|status|revision|history|split|merge|deprecate)|subfeatures (add|list|promote)|security (classify|analyze|validate|add-test|review|score|suggest-tests|threat-model)|tiers set-feature|link (test|docs|source)|mocks (create|get|list)|doc gen-context) <[^>]*>'
+export PROMOTE_CMD_RE='zensu subfeatures promote <[^>]*> <[^>]*>'
+uuid_offenders() { printf '%s\n' "$1" | grep -oE -- "$2" | grep -vE -- " ${3:-<feature-uuid>}\$"; }
 uuid_args() {
   local found
   found="$(printf '%s\n' "$1" | grep -oE -- "$2")"
-  [ -n "$found" ] && ! printf '%s\n' "$found" | grep -qvE -- ' <feature-uuid>$' && echo PASS || echo FAIL
+  [ -n "$found" ] && [ -z "$(uuid_offenders "$1" "$2")" ] && echo PASS || echo FAIL
 }

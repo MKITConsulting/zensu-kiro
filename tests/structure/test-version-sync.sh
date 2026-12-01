@@ -17,6 +17,10 @@ PV="$(awk '/^---$/{c++; next} c==1 && /^  version:/{sub(/^  version:[[:space:]]*
 
 if [ -f "$ROOT/README.md" ]; then
   grep -qE "badge/version-$V-" "$ROOT/README.md" && ok "README badge carries $V" || bad "README badge does not carry $V"
+  MIN="$(sed -n "s/^const MIN_VERSION = '\([0-9][0-9.]*\)';\$/\1/p" "$ROOT/hooks/lib/zensu-cli-version-v1.js" 2>/dev/null)"
+  [ -n "$MIN" ] && grep -qF "(≥ $MIN)" "$ROOT/README.md" && grep -qF "Zensu CLI $MIN or later" "$ROOT/README.md" \
+    && ok "README names the zensu CLI floor $MIN that hooks/lib/zensu-cli-version-v1.js enforces, in both places" \
+    || bad "README's zensu CLI floor differs from MIN_VERSION '$MIN' in hooks/lib/zensu-cli-version-v1.js"
 else
   bad "README.md missing"
 fi

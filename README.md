@@ -9,7 +9,7 @@ that makes **features first-class citizens** from roadmap to release: feature
 tracking with `KEY-N` feature ids, strict RED→GREEN TDD behind a phase-gated edit
 guard, a five-perspective review chain, security reviews with STRIDE threat
 models, greenfield bootstrap and brownfield ghost-scan. The plugin drives Zensu
-through the typed [`zensu` CLI](https://zensu.dev) (≥ 0.2.0); the hosted MCP
+through the typed [`zensu` CLI](https://zensu.dev) (≥ 0.22.0); the hosted MCP
 server stays live for the Zensu web app's own assistant but is no longer wired
 into the plugin.
 

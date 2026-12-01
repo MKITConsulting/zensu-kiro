@@ -34,18 +34,18 @@ Roadmaps/milestones are a separate **product-level** axis (many features across 
 ## Available CLI Commands
 
 ### Feature CRUD
-- `zensu features list` — List features (`--product`, `--compact`)
+- `zensu features list` — List features (`--product` **required**, optional `--status` and `--json`). With `--json` the CLI reads every page and prints one `{data, total, page, perPage}` envelope: each `data` entry's `id` is the feature **UUID**, beside its `number`, `slug`, `title` and `status`.
 - `zensu features get <feature-uuid>` — Get full feature details. The id must be the feature **UUID**; a slug or KEY-N id is rejected with HTTP 400 `invalid feature id`.
-- `zensu features create` — Create a new feature
+- `zensu features create` — Create a new feature (`--product`, `--component` and `--title` **required**, optional `--slug` and `--status`). `--component` takes a component **UUID**: an `id` in the `components` array of `zensu journeys suggest --product <id> --json`.
 - `zensu features update <feature-uuid>` — Update feature properties (NOT status — use `zensu features status`)
 - `zensu features status <feature-uuid> <status>` — Transition status (planned|in-progress|testing|released)
 - `zensu products list` — List all products
-- `zensu products create` — Create a new product. **Required: `--name` + `--slug`** (`slug` = URL-safe id, e.g. `my-saas-app`). Optional: `--type` (`public_product`|`internal_product`|`hybrid`) and the product metadata flags
+- `zensu products create` — Create a new product. **Required: `--name` + `--slug`** (`slug` = URL-safe id, e.g. `my-saas-app`). Optional: `--type` (`public`|`internal`|`hybrid`) and the product metadata flags
 
 ### Subfeatures
-- `zensu subfeatures add <feature-uuid>` — Add a child feature
+- `zensu subfeatures add <feature-uuid>` — Add a child feature (`--title` **required**)
 - `zensu subfeatures list <feature-uuid>` — List children of a feature
-- `zensu subfeatures promote <feature-uuid> <sub-id>` — Promote a subfeature to a standalone feature
+- `zensu subfeatures promote <feature-uuid> <subfeature-uuid>` — Promote a subfeature to a standalone feature. `<subfeature-uuid>` is the child's `id` in `zensu subfeatures list <feature-uuid> --json`; a slug or `KEY-N` id is rejected with HTTP 400 `invalid subfeature id`.
 
 ### Linking Artifacts
 - `zensu link test <feature-uuid>` — Link a test file (unit|integration|e2e|security|performance|accessibility)
@@ -69,27 +69,27 @@ Lowering a classification, marking a pentest `passed` or the threat model `compl
 - `zensu features history <feature-uuid>` — Get revision history
 
 ### Lifecycle
-- `zensu features split <feature-uuid>` — Split a feature into multiple children
+- `zensu features split <feature-uuid>` — Split a feature into multiple children (`--children` **required**: a JSON array of `{"title", "slug"}` objects, one per child)
 - `zensu features merge <feature-uuid>` — Merge multiple features into one
 - `zensu features deprecate <feature-uuid>` — Mark a feature as deprecated
 
 ### Tiers
-- `zensu tiers create --product <id>` — Create a pricing tier
+- `zensu tiers create --product <id>` — Create a pricing tier (`--name`, `--slug` and `--tier-order` **required**; `--tier-order` ascends from 1, the lowest tier)
 - `zensu tiers list --product <id>` — List all tiers for a product
-- `zensu tiers set-feature <feature-uuid>` — Assign features to tiers (hard|soft|preview gating)
+- `zensu tiers set-feature <feature-uuid>` — Assign features to tiers (`--tiers` **required**: a JSON array of `{"tierId", "gatingType"}` entries with hard|soft|preview gating; each `tierId` is an `id` in `zensu tiers list --product <id> --json`)
 - `zensu tiers matrix --product <id>` — Get the complete Feature × Tier matrix
 
 ### User Journeys
 - `zensu journeys list --product <id>` — List journeys for a product
 - `zensu journeys get <journey-id> --product <id>` — Get journey details with steps
-- `zensu journeys create --product <id>` — Create a user journey
+- `zensu journeys create --product <id>` — Create a user journey (`--title` **required**; optional `--slug`, `--type`, `--priority` and `--persona`)
 - `zensu journeys step <journey-id> --product <id>` — Add a step to a journey (`--title` and `--step-order` required; `--feature` takes the feature **UUID**; `--interaction-type` action|navigation|input|validation|output|wait)
 - `zensu journeys steps <journey-id> --product <id>` — List steps for a journey
 - `zensu journeys health <journey-id> --product <id>` — Analyze journey health and weak links
 - `zensu journeys suggest --product <id>` — Get context for journey suggestions
 
 ### Product Visions & Bootstrap
-- `zensu products vision-create` — Store a vision document
+- `zensu products vision-create` — Store a vision document (`--title` **required**; the document through `--content-file <path>`; `--source` studio|import|claude-code)
 - `zensu products vision-get <vision-id>` — Retrieve vision content for analysis
 - `zensu products bootstrap-apply <vision-id>` — Create components and features from a structured decomposition (`--result`)
 - `zensu products bootstrap-step <vision-id> <step>` — Track post-bootstrap progress (positional `<step>` number)
@@ -121,9 +121,9 @@ Lowering a classification, marking a pentest `passed` or the threat model `compl
 ### Ghost Scan
 - `zensu ghost scan --product <id>` — Create a scan with feature candidates
 - `zensu ghost candidates <scan-id> --product <id>` — Load candidates for review
-- `zensu ghost approve <scan-id> <candidate-id> --product <id>` — Approve a single scan candidate
-- `zensu ghost reject <scan-id> <candidate-id> --product <id>` — Reject a single scan candidate
-- `zensu ghost batch <scan-id> --product <id>` — Batch approve/reject candidates
+- `zensu ghost approve <scan-id> <candidate-id> --product <id>` — Approve a single scan candidate; `<candidate-id>` is the entry's `id` in `zensu ghost candidates <scan-id> --product <id>`, never a slug or a row number
+- `zensu ghost reject <scan-id> <candidate-id> --product <id>` — Reject a single scan candidate; `<candidate-id>` is the entry's `id` in `zensu ghost candidates <scan-id> --product <id>`, never a slug or a row number
+- `zensu ghost batch <scan-id> --product <id>` — Batch approve/reject candidates (`--approve-ids` and `--reject-ids`: JSON arrays of candidate UUIDs, each an entry's `id` in `zensu ghost candidates`; optional `--reject-reason`)
 - `zensu ghost apply <scan-id> --product <id>` — Apply approved candidates as features
 
 ### Agent & Workflow
@@ -168,7 +168,7 @@ Use the `/zensu-ghost-scan` skill workflow:
 ### When the project has both built code and a forward plan (hybrid)
 A brownfield repo whose plan/vision doc *also* describes not-yet-built features:
 1. Run the **ghost scan** workflow above — imports the built features.
-2. Diff the plan/vision doc against the applied features. For each plan item with no matching feature, run `zensu features create --status planned` — it is genuinely unbuilt, so `planned` is correct and it gets its v1 only at implement-time.
+2. Diff the plan/vision doc against the applied features. For each plan item with no matching feature, run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` — it is genuinely unbuilt, so `planned` is correct and it gets its v1 only at implement-time. Each `<component-uuid>` is an `id` in the `components` array of `zensu journeys suggest --product <product-id> --json`. If no listed component fits a plan item, ask the user which component to use instead of guessing. Pass the plan item's title as one single-quoted argument and write every `'` inside it as `'\''`; never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.
 3. Present the new planned features for the user to prioritize.
 No separate skill — the hybrid is ghost-scan followed by direct `zensu features create` calls for the remainder.
 
@@ -196,7 +196,7 @@ Never condense the context metadata straight into a wiki page — that is the fo
   |---|---|---|---|
   | no  | yes | —   | **bootstrap** (greenfield) |
   | yes | no  | —   | **ghost-scan** (brownfield) |
-  | yes | yes | yes | **hybrid** — ghost-scan, then `zensu features create --status planned` for plan items the scan did not match |
+  | yes | yes | yes | **hybrid** — ghost-scan, then `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` for plan items the scan did not match |
   | no  | no  | —   | ask for a vision/description, then **bootstrap** |
 - When a user mentions a specific feature ID (KEY-N, e.g. ZEN-42) and wants to code → start **implement** workflow
 - When a user asks about security of a feature → start **security review** workflow
@@ -217,7 +217,7 @@ Never condense the context metadata straight into a wiki page — that is the fo
 5. **Reference features in commits.** Use `[KEY-N]` format (e.g. `[ZEN-42]`) in commit messages.
 6. **Present results, then wait.** After each workflow phase, show results and wait for user confirmation before proceeding.
 7. **Enrich, don't duplicate.** When ghost scanning a product that already has features, use `--enrich-existing`.
-8. **Tests are first-class scan data.** During ghost scans, populate `detectedTestFiles` per candidate by globbing test patterns in the candidate's source directories — the scan apply links exactly what you pass, so an empty array links zero tests. To backfill a scan that already created features without tests, re-scan reusing the existing slugs and run `zensu ghost apply --enrich-existing`; tests attach to the existing features by slug, no duplicates.
+8. **Tests are first-class scan data.** During ghost scans, populate `detectedTestFiles` per candidate by globbing test patterns in the candidate's source directories — the scan apply links exactly what you pass, so an empty array links zero tests. To backfill a scan that already created features without tests, re-scan reusing the existing slugs and run `zensu ghost apply <scan-id> --product <product-id> --enrich-existing`; tests attach to the existing features by slug, no duplicates.
 9. **Ground work in existing knowledge.** The main thread loads `zensu knowledge context-pack <feature-ref> --json --agent kiro`, checks `truncated`, hydrates relevant real items with `zensu knowledge get <item-id> --json --context-load <load-id>`, and reads referenced files from the authorized checkout. Require a handoff distinguishing contents read, excerpt/metadata only, and unresolved sources. Missing evidence belongs in your input request, not an invented result. Search uses `--json` to retain passages. These reads supplement feature, security and design context, do not start a workflow, and do not prove recorded agent usage. Respect this profile's execution boundary.
 10. **Documentation is code-grounded, never a metadata dump.** `zensu doc gen-context` returns the *map* (source-file paths, symbols, security posture) — not the source. Before writing any doc or wiki page, open and **read** the `detectedSourceFiles` it names, then author content from the real signatures, endpoints, and behavior. Condensing the context metadata straight into `## Purpose / ## Source files / ## Security / ## Notes` sections is forbidden — it produces a reformatted feature record, not documentation. Pick `doc_type` and `audience` from the canonical sets. **Read `docs/documentation-guide.md` under the plugin root** for the full procedure before writing.
 11. **Ghost scans are multi-perspective and journey-aware.** A single heuristic pass misses features — augment the seed walk with a read-only `Explore` fan-out (adaptive count, cap 12) and consolidate in the main thread. Treat `detectedDocFiles` as first-class scan data alongside `detectedTestFiles` — glob existing READMEs/`docs` per candidate; an omitted array links zero. After apply, discover and create user journeys (`zensu journeys create` → `zensu journeys step` → `zensu journeys health`) so brownfield imports can pass the journey-health release gate; flag features with zero docs for `/zensu-implement` rather than auto-generating docs.

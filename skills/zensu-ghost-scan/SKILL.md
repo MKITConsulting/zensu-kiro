@@ -34,13 +34,15 @@ Execute these phases in order. Present results to the user after each phase and 
 
 **Workflow gate (first + last action).** As the VERY FIRST action, run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-begin --tools "ghost_scan,ghost_apply,ghost_batch_review,create_feature,add_subfeature,create_user_journey,create_journey_step,split_feature,link_test,generate_claude_md"`. This marks the Zensu product workflow active so the CLI write-gate (`hooks.mcpGate`, default-on) recognizes this skill's `zensu ghost apply` / `zensu features create` commands as workflow-driven rather than freelance and does not block them. As the VERY LAST action (after the final phase, or on early exit), run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-end`.
 
+**Free text on the command line.** Titles, slugs, personas and rejection reasons come from the scanned repository and its plan documents, and `--candidates` and `--components` carry JSON built from them. Pass each such value as one single-quoted argument and write every `'` inside it as `'\''`. Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`. A large candidate JSON may go through a temporary file with `--candidates-file`, written through a heredoc whose delimiter is quoted and carries random hex; when that JSON names a `zensu` command, write the file with the file-write tool instead, because the Kiro CLI write-gate reads heredoc text as commands.
+
 ### Phase 1: Setup & Context
 
 1. Confirm the product ID via `zensu products list`
-2. Run `zensu features list --product <product-id> --compact` to load existing feature slugs
+2. Run `zensu features list --product <product-id> --json` to load existing feature slugs. There is no `--compact` flag. The CLI reads every page, so the envelope's `data` array holds the whole catalog: each entry's `slug` is what Phase 2 dedups candidates against, and its `title` is what step 3 shows
 3. Show existing features to the user: "These features already exist and will not be suggested again"
 4. Run `zensu journeys list --product <product-id>` to load existing journeys for dedup: "These journeys already exist and will not be re-suggested." This feeds the Phase 2b journey-analyst lens and Phase 5.
-5. **Resume check:** Run `zensu ghost candidates <scan-id>` to check an open scan. If a scan in "review" status exists, ask the user whether to resume or start a new scan
+5. **Resume check:** The CLI has no command that lists scans, so ask whether the user has the id of an earlier scan (`zensu ghost scan` prints it when it creates one, and Phase 3 step 3 shows it). If they name one, run `zensu ghost candidates <scan-id> --product <product-id>` to check it: when any entry's `review_status` is still `pending`, ask the user whether to resume that scan at Phase 4 or start a new scan; when none is pending but an `approved` entry's `created_feature_id` is still null, its candidates were approved and never applied, so offer to resume at Phase 4 step 5 (`ghost apply`). A resumed scan skips Phases 2 and 3, so this session has no Phase 2b draft journeys; Phase 5 step 2 drafts them. Without a scan id, go on to step 6
 6. Confirm the repo path and branch
 
 ### Phase 2: Repo Analysis & Candidate Extraction
@@ -168,7 +170,8 @@ is the house pattern already used by `/zensu-plan-review` and `/zensu-tdd` Phase
 4. **Per-lens output schema.** Each agent returns: missed features, merge/split
    suggestions, refined boundaries, per-candidate `detectedSourceFiles` /
    `detectedTestFiles` / `detectedDocFiles` additions, doc gaps, and **draft
-   journeys** (persona + ordered steps referencing candidate slugs — abstract until
+   journeys** (persona + ordered steps, each with a short step title and the
+   candidate slug it references — abstract until
    apply, since `zensu journeys step` needs real feature UUIDs that exist only after
    Phase 4).
 5. **Consolidate in this main thread (not a subagent).** Dedup by slug, reuse the
@@ -200,24 +203,24 @@ is the house pattern already used by `/zensu-plan-review` and `/zensu-tdd` Phase
    ```
 
 2. **Pre-submit self-check.** Sum `detectedTestFiles` **and** `detectedDocFiles` across all candidates. If the Phase 2 walk surfaced test or doc files but either sum is 0 — or far below what you saw — the per-candidate mapping is broken: STOP and re-glob each candidate's source dirs (steps 6–7) before submitting. Importing source without its tests or docs understates real maturity and skews release gates.
-3. Output: "Scan created with {n} candidates ({x} high, {y} medium, {z} low confidence), {t} tests and {d} docs mapped across candidates. Ready for review."
+3. Output: "Scan {scan-id} created with {n} candidates ({x} high, {y} medium, {z} low confidence), {t} tests and {d} docs mapped across candidates. Ready for review. Keep the scan id {scan-id}: Phase 1 step 5 resumes this review from it in a later session."
 
 ### Phase 4: Batch Review & Apply
 
-1. Run `zensu ghost candidates <scan-id>` to load all candidates
-2. Present candidates as a confidence-grouped table:
+1. Run `zensu ghost candidates <scan-id> --product <product-id>` to load all candidates. It prints a JSON array: each entry's `id` is the candidate's UUID, beside its `candidate_slug`, `candidate_title`, `component_slug`, `confidence_score` and `review_status`
+2. Present candidates as a confidence-grouped table; the Status column is each entry's `review_status`:
 
 ```
 ### High Confidence (>= 0.7) — 12 candidates
- # | Slug              | Component  | Tests | Docs | Source
- 1 | auth-login        | auth       | 3     | 1    | 5
- 2 | user-profile      | users      | 2     | 1    | 3
+ # | Slug              | Component  | Status  | Tests | Docs | Source
+ 1 | auth-login        | auth       | pending | 3     | 1    | 5
+ 2 | user-profile      | users      | pending | 2     | 1    | 3
 
 ### Medium Confidence (0.4-0.7) — 5 candidates
-13 | api-middleware     | middleware | 0     | 0    | 4
+13 | api-middleware     | middleware | pending | 0     | 0    | 4
 
 ### Low Confidence (< 0.4) — 3 candidates
-18 | config-loader     | infra      | 0     | 0    | 1
+18 | config-loader     | infra      | pending | 0     | 0    | 1
 ```
 
    **Scan the Tests column before approving.** If it reads 0 for candidates that clearly own source files, the scan missed test detection — do not approve blindly. Return to Phase 2 step 6, re-glob, and re-create the scan. An all-zero Tests column on a repo that has tests is a detection bug, not a property of the code.
@@ -230,10 +233,12 @@ is the house pattern already used by `/zensu-plan-review` and `/zensu-tdd` Phase
    - "Reject specific: #13, #18" — reject individually
    - "Approve all" / "Reject all"
    - "Tell me more about #13" — detail view for individual decision
-4. Run `zensu ghost batch <scan-id>` with `--approve` and `--reject` arrays to process all decisions in a single call. Optionally provide a reject reason for rejected candidates.
-5. If at least 1 approved: run `zensu ghost apply <scan-id> --enrich-existing` if the product already has features (check Phase 1 feature list). Omit `--enrich-existing` only for the very first scan on an empty product.
-6. Summary: "{n} features created, {e} features enriched, {m} components created, {t} tests linked, {d} docs linked, {s} source files linked"
-7. **Backfilling a scan that missed tests.** If features were already created with zero linked tests, do NOT re-create them. Re-run Phase 2 with co-located test globbing, create a fresh scan that **reuses the exact existing slugs**, approve, and run `zensu ghost apply <scan-id> --enrich-existing` — apply matches by slug and attaches the newly detected tests to the existing features, no duplicates. This costs ~2 calls per module (scan + apply) instead of one `zensu link test` per test file.
+
+   Every group operation selects `pending` candidates only. `ghost batch` overwrites a decision made earlier, so on a resumed scan put an already approved or rejected candidate's `id` into `--approve-ids` or `--reject-ids` only when the user explicitly changes that decision.
+4. Run `zensu ghost batch <scan-id> --product <product-id>` with `--approve-ids` and `--reject-ids` (JSON arrays of candidate UUIDs) to process all decisions in a single call. Optionally pass `--reject-reason` for the rejected candidates. Each UUID is the `id` of the candidate's step 1 entry: map every row the user picked through its slug (`candidate_slug`), and never pass a row number or a slug.
+5. If at least 1 approved: run `zensu ghost apply <scan-id> --product <product-id> --enrich-existing` if the product already has features (check Phase 1 feature list). Omit `--enrich-existing` only for the very first scan on an empty product.
+6. Summary: "Scan {scan-id}: {n} features created, {e} features enriched, {m} components created, {t} tests linked, {d} docs linked, {s} source files linked"
+7. **Backfilling a scan that missed tests.** If features were already created with zero linked tests, do NOT re-create them. Re-run Phase 2 with co-located test globbing, create a fresh scan that **reuses the exact existing slugs**, approve, and run `zensu ghost apply <scan-id> --product <product-id> --enrich-existing` — apply matches by slug and attaches the newly detected tests to the existing features, no duplicates. This costs ~2 calls per module (scan + apply) instead of one `zensu link test` per test file.
 
 ### Phase 5: Journey Discovery & Creation
 
@@ -244,18 +249,23 @@ This mirrors `/zensu-bootstrap` Step 2.
 1. Run `zensu features list --product <product-id> --json` and build a slug → `id`
    map from the just-applied features: each entry's `id` is the feature's UUID,
    written `<feature-uuid>`, the value `zensu journeys step --feature` takes.
-2. Take the draft journeys consolidated in Phase 2b. Resolve each draft step's
+2. Take the draft journeys consolidated in Phase 2b. When Phase 2b did not run in
+   this session (a resumed scan), draft them now: run the Phase 2b journey-analyst
+   lens, plus persona-split when the repo's size calls for it, over the repo and the
+   applied features, and tell the user these drafts are new. Resolve each draft step's
    candidate slug to its `<feature-uuid>` via the map. Drop any step whose slug was
    rejected or not applied, and `log` what was dropped (no silent omission).
 3. Dedup against the existing journeys loaded in Phase 1 — do not re-propose a
    journey that already exists.
-4. Present the proposed journeys as a table (title, persona, ordered steps →
-   features). The user edits/approves before creation.
+4. Present the proposed journeys as a table (title, persona, ordered steps with
+   their step titles → features). The user edits/approves before creation.
 5. On approval, mirror the bootstrap mechanic:
    - `zensu journeys suggest --product <product-id>` for product context.
-   - `zensu journeys create --product <product-id>` per approved journey (title, slug, journey type,
-     priority, persona).
-   - `zensu journeys step <journey-id> --product <product-id>` per step (`--step-order` 1-based, `--feature <feature-uuid>`,
+   - `zensu journeys create --product <product-id>` per approved journey (`--title` required,
+     `--slug`, `--type` ∈ critical|happy_path|edge_case|error_path|onboarding,
+     `--priority` ∈ critical|high|medium|low, `--persona` free text).
+   - `zensu journeys step <journey-id> --product <product-id>` per step (`--title` and a 1-based
+     `--step-order` are required, `--feature <feature-uuid>`,
      `--interaction-type` ∈ action|navigation|input|validation|output|wait,
      `--critical`).
    - `zensu journeys health --product <product-id> <journey-id>` on each created journey; report weak links to the user.
@@ -268,7 +278,7 @@ This mirrors `/zensu-bootstrap` Step 2.
 
 ### Phase 6: Summary & Next Steps
 
-1. List created features via `zensu features list --product <product-id> --compact`.
+1. List created features via `zensu features list --product <product-id> --json` (no `--compact` flag), naming each by its `data` entry's `title` and `slug`.
 2. Report counts: features created/enriched, tests linked, docs linked, journeys
    created, and journey-health weak links from Phase 5.
 3. **Doc-gap report.** List the created/enriched features with zero docs (empty
@@ -281,10 +291,13 @@ This mirrors `/zensu-bootstrap` Step 2.
    - `zensu doc claude-md` for an updated CLAUDE.md
 5. **Hybrid — capture planned-but-unbuilt features.** If the repo also has a
    forward-looking plan/vision doc, diff it against the features just created. For
-   each plan item with no matching feature, run `zensu features create` with `--status planned`
-   — these are genuinely unbuilt (no v1 baseline yet; they get one at
+   each plan item with no matching feature, run
+   `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned`
+   (the `components` array of `zensu journeys suggest --product <product-id> --json` holds each
+   component's `id`) — these are genuinely unbuilt (no v1 baseline yet; they get one at
    implement-time). This completes the "built + planned" picture that neither a
-   pure scan nor a pure bootstrap captures alone.
+   pure scan nor a pure bootstrap captures alone. If no listed component fits a plan
+   item, ask the user which component to use instead of guessing.
 
 ## CLI Commands Used
 
@@ -298,7 +311,7 @@ This mirrors `/zensu-bootstrap` Step 2.
 | `zensu ghost candidates` | 1 (resume), 4 | Load candidates |
 | `zensu ghost batch` | 4 | Batch approve/reject candidates in one call |
 | `zensu ghost apply` | 4 | Apply approved candidates (use `--enrich-existing` if product has features) |
-| `zensu journeys suggest` | 5 | Product context for journey suggestions |
+| `zensu journeys suggest` | 5, 6 | Product context for journey suggestions; component UUIDs for `features create` |
 | `zensu journeys create` | 5 | Create a discovered journey |
 | `zensu journeys step` | 5 | Add ordered steps linking each feature by its `<feature-uuid>` |
 | `zensu journeys health` | 5 | Report weak links on created journeys |

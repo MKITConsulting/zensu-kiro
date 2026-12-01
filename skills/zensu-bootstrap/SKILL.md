@@ -33,11 +33,25 @@ Execute these phases in order. Present results to the user after each phase and 
 
 **Workflow gate (first + last action).** As the VERY FIRST action, run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-begin --tools "create_product,create_product_vision,bootstrap_from_vision,apply_bootstrap,create_feature,add_subfeature,create_tier,set_feature_tiers,create_user_journey,create_journey_step,split_feature,update_feature,deprecate_feature,set_security_classification,update_bootstrap_step,generate_claude_md,generate_threat_model,analyze_feature_security"`. This marks the Zensu product workflow active so the CLI write-gate (`hooks.mcpGate`, default-on) recognizes this skill's `zensu products create` / `zensu products vision-create` / `zensu products bootstrap-apply` / `zensu features create` commands as workflow-driven rather than freelance and does not block them. As the VERY LAST action (after Phase 4, or on early exit), run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-end`.
 
+**Free text on the command line.** Titles, names, slugs and personas come from the plan and the user, and `--children`, `--tiers` and `--result` carry JSON built from them. Pass each such value as one single-quoted argument and write every `'` inside it as `'\''`. Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`. The plan always goes through a temporary file with `--content-file`, written as Phase 1 step 3 shows; a large decomposition JSON may go the same way with `--result-file`.
+
 ### Phase 1: Product & Vision Setup
 
-1. Ask the user for their product name, slug, type (public_product|internal_product|hybrid), and the vision/plan document content
-2. Run `zensu products create` with name, slug, and product type
-3. Run `zensu products vision-create --product <product-id> --content <plan-document> --source kiro`
+1. Ask the user for their product name, slug, type (public|internal|hybrid), a vision title (offer the plan document's first heading), and the vision/plan document: the path of its file, or its text
+2. Run `zensu products create --name <name> --slug <slug> --type <public|internal|hybrid>`
+3. Run `zensu products vision-create --product <product-id> --title <vision-title> --content-file <plan-file> --source import`. `--title` is required. `--source` accepts only `studio`, `import` or `claude-code`, and the server rejects any other value with HTTP 400; a plan document brought in from outside is an `import`. `--content-file` reads the plan document from its file (up to 256 KiB), so its text never passes through the shell: pass the path of a plan file the user gave. Write a plan the user pasted to a temporary file in the same shell call, through a heredoc whose delimiter is quoted and carries random hex, and remove the file on exit:
+
+   ```bash
+   f="$(mktemp)" || exit 1
+   trap 'rm -f "$f"' EXIT
+   cat >| "$f" <<'ZENSU_TEXT_<hex>'
+   <plan-document>
+   ZENSU_TEXT_<hex>
+   zensu products vision-create --product <product-id> --title '<vision-title>' \
+     --content-file "$f" --source import
+   ```
+
+   Never write the plan with `echo` or an unquoted heredoc. The Kiro CLI write-gate also reads heredoc text as commands, so when the plan names a `zensu` command, write it with the file-write tool to a temporary path outside the project instead, pass that path, and delete the file afterwards. `--content-file` needs zensu-cli 0.22.0 or later: when the CLI rejects it as an unknown flag, create no vision, never fall back to `--content`, and ask the user to upgrade.
 4. Save the returned product_id and vision_id for subsequent steps
 
 ### Phase 2: Feature Extraction & Bootstrap
@@ -60,23 +74,24 @@ Execute each step below, presenting results to the user after each.
 **Step 1: Review & Refine Features**
 - Review the bootstrapped features with the user (`zensu features list --product <product-id> --json`). `zensu products bootstrap-apply` returns counts, not feature IDs, so this list is the source of every `<feature-uuid>` in Phase 3: each entry's `id` is the feature's UUID. Read it again after any change that adds, splits or removes features, before the next feature-scoped command, and skip entries whose `deprecated_at` is set. When the user names a feature by its `KEY-N` id or its slug, match `number` for a `KEY-N` id whose `KEY` is the product's `feature_key` (`zensu products get <product-id> --json`), or `slug` for a slug, and take that entry's `id`. If the `KEY` is another product's, or no entry or more than one matches, ask the user instead of guessing. A feature-scoped command fails with HTTP 400 `invalid feature id` when it gets a `KEY-N` id or a slug instead of the UUID.
 - Remove horizontal/implementation features that shouldn't be tracked with `zensu features deprecate <feature-uuid> --reason <reason>`
-- Split XL-effort features using `zensu subfeatures add <feature-uuid>` or `zensu features split <feature-uuid>`
-- Add missing features with `zensu features create`
+- Split XL-effort features using `zensu subfeatures add <feature-uuid> --title <title>` or `zensu features split <feature-uuid> --children '<json>'` (`--children` is a JSON array of `{"title", "slug"}` objects, one per child feature)
+- Add missing features with `zensu features create --product <product-id> --component <component-uuid> --title <title>`: the `components` array of `zensu journeys suggest --product <product-id> --json` holds each component's `id`, and the command takes no priority, so set it afterwards with `zensu features update <feature-uuid> --priority <low|medium|high|critical>`. If no listed component fits a feature, ask the user which component to use instead of guessing
 - Fix incorrect priorities with `zensu features update <feature-uuid> --priority <low|medium|high|critical>` and incorrect security classifications with `zensu security classify <feature-uuid> --classification <public|internal|confidential|restricted>`
-- After completion: run `zensu products bootstrap-step <vision-id> --step 1`
+- After completion: run `zensu products bootstrap-step <vision-id> 1` (the step is a positional argument, not a `--step` flag)
 
 **Step 2: Define User Journeys**
 - Re-read `zensu features list --product <product-id> --json` first, since Step 1 may have added, split or removed features: each entry's `id` is the `<feature-uuid>` a journey step links through `--feature`
 - Run `zensu journeys suggest --product <product-id>` to get product context for journey suggestions
 - Propose 3-5 critical user journeys to the user
-- Create approved journeys with `zensu journeys create --product <product-id>` (include title, slug, journey type, priority, persona)
+- Create approved journeys with `zensu journeys create --product <product-id>`: `--title` (required), `--slug`, `--type` (critical|happy_path|edge_case|error_path|onboarding), `--priority` (critical|high|medium|low), `--persona` (free text)
 - For each journey, add steps with `zensu journeys step <journey-id> --product <product-id>`:
-  - Set step order (1-based sequential) via `--step-order`
+  - Name the step via `--title` (required)
+  - Set step order (1-based sequential) via `--step-order` (required)
   - Link to features via `--feature <feature-uuid>`
   - Set `--interaction-type` (action|navigation|input|validation|output|wait)
   - Mark critical steps with `--critical`
 - Run `zensu journeys health --product <product-id> <journey-id>` on each journey to identify weak links
-- After completion: run `zensu products bootstrap-step <vision-id> --step 2`
+- After completion: run `zensu products bootstrap-step <vision-id> 2`
 
 **Step 3: Deepen Security Setup**
 - Re-read `zensu features list --product <product-id> --json` first, since Step 1 may have added, split or removed features: each entry's `id` is the `<feature-uuid>` below, and its `security_classification` and `priority` pick the features
@@ -84,25 +99,25 @@ Execute each step below, presenting results to the user after each.
 - Run `zensu security suggest-tests <feature-uuid>` on high-risk features to identify needed tests
 - Run `zensu security threat-model <feature-uuid>` on the most critical feature for STRIDE analysis
 - Present the security posture summary to the user
-- After completion: run `zensu products bootstrap-step <vision-id> --step 3`
+- After completion: run `zensu products bootstrap-step <vision-id> 3`
 
 **Step 4: Set Up Tier Availability (Optional)**
 - Ask the user: "Does this product use pricing tiers (e.g. Free/Pro/Enterprise)?"
 - If yes:
   1. Ask which tiers they need
-  2. Run `zensu tiers create --product <product-id>` for each tier (ascending tier order: 1, 2, 3...)
-  3. Run `zensu tiers set-feature <feature-uuid>` for each feature:
+  2. Run `zensu tiers create --product <product-id> --name <name> --slug <slug> --tier-order <n>` for each tier (`--tier-order` ascending, 1 = the lowest tier: 1, 2, 3...)
+  3. Run `zensu tiers set-feature <feature-uuid> --tiers '<json>'` for each feature. `--tiers` is a JSON array that replaces the feature's tier assignments: one `{"tierId": "<tier-uuid>", "gatingType": "hard|soft|preview"}` entry per tier, with an optional `tierLimits` object, where each `<tier-uuid>` is a `data` entry's `id` in `zensu tiers list --product <product-id> --json`:
      - Critical features: available in all tiers (hard gating)
      - High priority: Pro and above
      - Medium/low: highest tier only
   4. Run `zensu tiers matrix --product <product-id>` to show the complete matrix
 - If no: skip directly to Step 5
-- After completion: run `zensu products bootstrap-step <vision-id> --step 4` (or `--step 5` if skipping)
+- After completion: run `zensu products bootstrap-step <vision-id> 4` (or `5` if skipping)
 
 **Step 5: Generate CLAUDE.md**
 - Run `zensu doc claude-md --product <product-id> --variant full`
 - Present the generated CLAUDE.md to the user
-- After completion: run `zensu products bootstrap-step <vision-id> --step 5`
+- After completion: run `zensu products bootstrap-step <vision-id> 5`
 
 ### Phase 4: Summary
 
@@ -132,7 +147,7 @@ The product is now ready for implementation. Features can be worked on using the
 | `zensu subfeatures add` | 3.1 | Split large features |
 | `zensu features split` | 3.1 | Split features into children |
 | `zensu features create` | 3.1 | Add missing features |
-| `zensu journeys suggest` | 3.2 | Get context for journey suggestions |
+| `zensu journeys suggest` | 3.1, 3.2 | Read the component UUIDs for `features create`; get context for journey suggestions |
 | `zensu journeys create` | 3.2 | Create journeys |
 | `zensu journeys step` | 3.2 | Add steps to journeys |
 | `zensu journeys health` | 3.2 | Check journey health |
@@ -140,6 +155,7 @@ The product is now ready for implementation. Features can be worked on using the
 | `zensu security suggest-tests` | 3.3 | Get security test suggestions |
 | `zensu security threat-model` | 3.3 | Generate STRIDE threat model |
 | `zensu tiers create` | 3.4 | Create pricing tiers |
+| `zensu tiers list` | 3.4 | Look up the tier UUIDs for `tiers set-feature` |
 | `zensu tiers set-feature` | 3.4 | Assign features to tiers |
 | `zensu tiers matrix` | 3.4 | Show tier matrix |
 | `zensu doc claude-md` | 3.5 | Generate CLAUDE.md template |

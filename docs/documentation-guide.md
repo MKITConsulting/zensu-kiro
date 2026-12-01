@@ -8,6 +8,11 @@ This is the single source of truth referenced by `agents/prompts/zensu-plm.md`,
 `skills/zensu-implement/SKILL.md`, and `skills/zensu-ghost-scan/SKILL.md`. Read it before
 creating any wiki page or linked doc.
 
+Every feature argument in this guide is the feature **UUID**, written
+`<feature-uuid>`: the `id` of the feature's entry in
+`zensu features list --product <product-id> --json`. A `KEY-N` id or a slug fails
+with HTTP 400 `invalid feature id`.
+
 ## What a Zensu doc IS
 
 A Zensu doc explains **real behavior, read from the real source files** — actual
@@ -71,7 +76,7 @@ every doc type its `feature_scope` requires has a linked, current doc; until the
 a gate that requires docs reports `documentation must be complete before release`.
 So the scope picks the type, not the security classification, the kind of code or
 the reader who seems likely. Read `feature_scope` and `estimated_effort` from
-`zensu features get <feature-id>` and author one doc per required type, for the
+`zensu features get <feature-uuid>` and author one doc per required type, for the
 audience the table gives it:
 
 | `feature_scope` | Required `doc_type`(s) | Audience |
@@ -91,7 +96,7 @@ gate.
 
 ## Procedure (read-source-first)
 
-1. **Get the map.** Run `zensu doc gen-context <feature-id> --doc-type <type>`
+1. **Get the map.** Run `zensu doc gen-context <feature-uuid> --doc-type <type>`
    with a required doc type from the table above. Note the `detectedSourceFiles`,
    symbols, security posture, tiers, and journeys.
 2. **Read the territory.** Open the source files named in the context (Read /
@@ -102,18 +107,25 @@ gate.
    signatures, endpoints, and behavior — matched to the doc type's Focus and the
    audience. No invented APIs; if you did not see it in the source, do not claim
    it.
-4. **Publish.** `zensu wiki create` with the markdown `content`, `entity_type`,
-   `entity_id`, `doc_type`, and `audience`. Then `zensu link docs` to update the
-   feature's docs score. Use `zensu link docs` alone (no wiki page) only for docs
-   that already live in the repo or at an external URL.
+4. **Publish.** Write the markdown with the file-write tool to a temporary path
+   outside the project; a doc often names `zensu` commands, and the Kiro CLI
+   write-gate reads heredoc text as commands. Run `zensu wiki create --product
+   <product-id> --title '<title>' --content-file <markdown-file> --entity-type
+   feature --entity-id <feature-uuid> --doc-type <doc-type> --audience <audience>`
+   and delete the file afterwards. `--content-file` reads the markdown from its
+   file, so its backtick spans, `$` signs and quotes never pass through the shell.
+   Pass the title as one single-quoted argument and write every `'` inside it as
+   `'\''`. Then `zensu link docs` to update the feature's docs score. Use
+   `zensu link docs` alone (no wiki page) only for docs that already live in the
+   repo or at an external URL.
 
 ## Commands
 
 | Command | Role |
 |---------|------|
-| `zensu doc gen-context <feature-id>` | Fetch the context (the map). Read the named source before writing. |
-| `zensu wiki create` / `zensu wiki update <id>` | Publish authored markdown to the wiki (`content` is the full markdown). |
-| `zensu link docs <feature-id>` | Register a doc (file path / external URL) against a feature; updates the docs score. |
+| `zensu doc gen-context <feature-uuid>` | Fetch the context (the map). Read the named source before writing. |
+| `zensu wiki create` / `zensu wiki update <id>` | Publish authored markdown to the wiki (`--content-file` reads the full markdown from the temporary file step 4 writes). |
+| `zensu link docs <feature-uuid>` | Register a doc (file path / external URL) against a feature; updates the docs score. |
 
 The rich `POST /api/features/{id}/docs/generate` streaming LLM path is
 **frontend-only** — it is not exposed as a `zensu` command. Agents do not call

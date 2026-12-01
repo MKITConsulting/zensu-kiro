@@ -28,7 +28,7 @@ write-gate, witness, stop chain-enforcer) run inside this agent config.
   `/zensu-self-review` · `/zensu-reset-review-limit` · `/zensu-pulse` ·
   `/zensu-help` (Q&A).
 - Never guess feature IDs — `zensu features list` or ask. Status transitions use
-  a dedicated command (`zensu features status <id> <status>`), never
+  a dedicated command (`zensu features status <feature-uuid> <status>`), never
   `zensu features update`. Set security classification before coding.
 
 ## Code changes: plan, then ask about TDD
