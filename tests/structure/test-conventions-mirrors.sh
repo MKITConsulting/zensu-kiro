@@ -41,5 +41,12 @@ for f in $SURFACES; do
     || bad "$f: review-chain rule missing"
 done
 
+STATUS_RULE='Never guess feature IDs — `zensu features list` or ask. Status transitions use a dedicated command (`zensu features status <feature-uuid> <status>`), never `zensu features update`. Set security classification before coding.'
+for f in steering/zensu-conventions.md agents/prompts/zensu-orchestrator.md; do
+  tr -s '[:space:]' ' ' < "$ROOT/$f" | grep -qF -- "$STATUS_RULE" \
+    && ok "$f: status-transition rule names <feature-uuid> (POWER.md's digest defers to steering)" \
+    || bad "$f: status-transition rule with <feature-uuid> missing"
+done
+
 printf 'Result: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

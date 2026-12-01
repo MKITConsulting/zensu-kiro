@@ -26,8 +26,10 @@ This workspace uses the zensu-kiro plugin: the typed `zensu` CLI, the
 - After a TDD implementation, the review chain must complete: five
   `zensu-review-aspect` perspectives (or one `zensu-code-reviewer` pass), fix
   Critical/Important findings, finish with `/zensu-self-review`.
-- Never guess feature IDs — `zensu features list` or ask. Set security
-  classification before coding. Behavior is tunable via `~/.zensu/config.json`.
+- Never guess feature IDs — `zensu features list` or ask. Status transitions use
+  a dedicated command (`zensu features status <feature-uuid> <status>`), never
+  `zensu features update`. Set security classification before coding. Behavior
+  is tunable via `~/.zensu/config.json`.
 
 ## AI work capture
 

@@ -2,15 +2,9 @@
 set -u
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$PLUGIN_DIR/tests/structure/lib/text-checks.sh"
 GUIDE="$PLUGIN_DIR/docs/documentation-guide.md"
 SCOPE_TITLE='Required doc types (the release gate)'
-
-PASS=0; FAIL=0
-check() {
-  local label="$1" cond="$2"
-  if [ "$cond" = "PASS" ]; then echo "  PASS  $label"; PASS=$((PASS+1));
-  else echo "  FAIL  $label"; FAIL=$((FAIL+1)); fi
-}
 
 if [ ! -f "$GUIDE" ]; then
   check "G1 docs/documentation-guide.md exists" FAIL
@@ -36,7 +30,7 @@ done
 G3_BAD=""
 for rule in 'So the scope picks the type, not the security classification' \
   'a gate that requires docs reports `documentation must be complete before release`' \
-  'Read `feature_scope` and `estimated_effort` from `zensu features get <feature-id>`' \
+  'Read `feature_scope` and `estimated_effort` from `zensu features get <feature-uuid>`' \
   'A response without a `feature_scope` field counts as unset: author `user_facing`' \
   'note that the `tutorial` was skipped for lack of an effort signal' \
   'a type the table does not require for the scope never completes the gate' \
@@ -75,6 +69,30 @@ G6_OTHER="$(scope_rows "$G6_FIX/other" | wc -l | tr -d ' ')"
 rm -rf "$G6_FIX"
 [ "$G6_COPY" = 3 ] && [ "$G6_OTHER" = 0 ] && check "G6 the G5 scan flags planted scope table rows and leaves other api tables alone" PASS \
   || check "G6 the G5 scan missed a planted row or flagged another table (copy=$G6_COPY other=$G6_OTHER)" FAIL
+
+GUIDE_LEAD="Every feature argument in this guide is the feature **UUID**, written \`<feature-uuid>\`: the \`id\` of the feature's entry in \`zensu features list --product <product-id> --json\`. A \`KEY-N\` id or a slug fails with HTTP 400 \`invalid feature id\`."
+check "G7 the guide defines <feature-uuid> before its first use and names it on doc gen-context and link docs, never <feature-id>" "$(all \
+  "$(has "$NORM_GUIDE" "$GUIDE_LEAD")" \
+  "$(before "$NORM_GUIDE" "$GUIDE_LEAD" 'from `zensu features get <feature-uuid>`')" \
+  "$(before "$NORM_GUIDE" "$GUIDE_LEAD" '## What a Zensu doc IS')" \
+  "$(has "$NORM_GUIDE" '1. **Get the map.** Run `zensu doc gen-context <feature-uuid> --doc-type <type>`')" \
+  "$(has "$NORM_GUIDE" '| `zensu doc gen-context <feature-uuid>` | Fetch the context (the map).')" \
+  "$(has "$NORM_GUIDE" '| `zensu link docs <feature-uuid>` | Register a doc')" \
+  "$(lacks "$NORM_GUIDE" '<feature-id>')")"
+
+check "G8 the guide publishes through the wiki create flags the CLI lists, from a file the file-write tool writes outside the project, with a single-quoted title, never inline markdown and never the snake_case wire keys" "$(all \
+  "$(has "$NORM_GUIDE" '4. **Publish.** Write the markdown with the file-write tool to a temporary path outside the project; a doc often names `zensu` commands, and the Kiro CLI write-gate reads heredoc text as commands.')" \
+  "$(has "$NORM_GUIDE" "Run \`zensu wiki create --product <product-id> --title '<title>' --content-file <markdown-file> --entity-type feature --entity-id <feature-uuid> --doc-type <doc-type> --audience <audience>\` and delete the file afterwards.")" \
+  "$(has "$NORM_GUIDE" '`--content-file` reads the markdown from its file, so its backtick spans, `$` signs and quotes never pass through the shell.')" \
+  "$(has "$NORM_GUIDE" "Pass the title as one single-quoted argument and write every \`'\` inside it as \`'\\''\`.")" \
+  "$(has "$NORM_GUIDE" '| `zensu wiki create` / `zensu wiki update <id>` | Publish authored markdown to the wiki (`--content-file` reads the full markdown from the temporary file step 4 writes). |')" \
+  "$(lacks "$NORM_GUIDE" 'takes it inline')" \
+  "$(lacks "$NORM_GUIDE" 'or `--content` carries')" \
+  "$(lacks "$NORM_GUIDE" '--content ')" \
+  "$(lacks "$NORM_GUIDE" '--content=')" \
+  "$(lacks "$NORM_GUIDE" '`entity_type`')" \
+  "$(lacks "$NORM_GUIDE" '`entity_id`')" \
+  "$(lacks "$NORM_GUIDE" 'with the markdown `content`')")"
 
 echo "----"
 echo "test-doc-generation-guidance: $PASS PASS / $FAIL FAIL"
