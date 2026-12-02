@@ -51,7 +51,8 @@ plugin.
     a `..` segment never takes the exemption: the check collapses `..` before
     it resolves links, while the kernel follows a link first (pinned by
     `test-gate-kiro-payloads.sh`, whose link cases skip where the platform
-    cannot create links).
+    cannot create links, and which checks on every platform that the macOS
+    root stays among the temp roots).
   - `pre-bash-zensu-gate.sh` — the CLI write-gate, wired on the `shell`/
     `execute_bash` tool: parses `zensu <noun> <verb>` invocations from the
     command (anchored on `basename == zensu`), maps each via
@@ -151,8 +152,13 @@ plugin.
   `test-doc-generation-guidance.sh`), and for a plan or JSON that names a
   command or reaches that size (bootstrap Phases 1 and 2, B13, B21, B26 and B27
   of `test-bootstrap-skill.sh`; ghost-scan Phase 3, G21, G22, G26 and G27 of
-  `test-ghost-scan-skill.sh`). A title stays on the command line, so it never
-  names a `zensu` command. An agent with no file-write tool, such as
+  `test-ghost-scan-skill.sh`). A value passed as its own argument, such as a
+  title, name, slug, persona, description, or a deprecation or rejection
+  reason, and JSON the CLI takes only inline (bootstrap `--children` and
+  `--tiers`) stay on the command line, so none of them names a `zensu`
+  command: the skill or guide describes such a command in words instead (M5
+  of `test-implement-skill.sh`, G8 of `test-doc-generation-guidance.sh`, B21
+  and G21). An agent with no file-write tool, such as
   `zensu-plm`, runs without the CLI write-gate and keeps the quoted heredoc for
   a doc under 100 KiB (G9 of `test-doc-generation-guidance.sh`). The
   security-review skill keeps the heredoc and words such an operation instead

@@ -84,6 +84,17 @@ expect "GREEN_PASS, fs_write existing temp file outside project" ALLOW "$(run_ga
 NO_TMPDIR="$(printf '%s' "$(mk_kiro_write "$SID" write "$BARE/doc.md")" | env -u TMPDIR bash "$GATE" 2>/dev/null)"
 case "$NO_TMPDIR" in *'permissionDecision":"deny"'*) NO_TMPDIR=DENY ;; *) NO_TMPDIR=ALLOW ;; esac
 expect "GREEN_PASS, TMPDIR unset, write new mktemp -d file outside project" ALLOW "$NO_TMPDIR"
+darwin_root() {
+  grep -qF 'execFileSync("getconf", ["DARWIN_USER_TEMP_DIR"]' "$1" \
+    && grep -qE 'const tmpRoots = \[[^]]*darwinTmp\(\)' "$1"
+}
+sed 's/darwinTmp(), //' "$GATE" > "$TMP/gate-without-darwin-root.sh"
+sed 's/"DARWIN_USER_TEMP_DIR"/"USER_TEMP_DIR"/' "$GATE" > "$TMP/gate-without-getconf.sh"
+if darwin_root "$GATE" && ! darwin_root "$TMP/gate-without-darwin-root.sh" && ! darwin_root "$TMP/gate-without-getconf.sh"; then
+  ok "the gate keeps the macOS per-user temp directory (getconf DARWIN_USER_TEMP_DIR) among its temp roots on every platform, and the check fails copies that drop it"
+else
+  bad "the gate no longer lists the macOS per-user temp directory (getconf DARWIN_USER_TEMP_DIR) among its temp roots, or the check misses a copy that drops it"
+fi
 expect "GREEN_PASS, write prod in project" DENY "$(run_gate "$(mk_kiro_write "$SID" write src/app.js)")"
 expect "GREEN_PASS, write project file under temp by absolute path" DENY "$(run_gate "$(mk_kiro_write "$SID" write "$TMP/src/app.js")")"
 symlinked() {
