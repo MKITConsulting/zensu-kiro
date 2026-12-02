@@ -3,6 +3,7 @@ set -u
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$PLUGIN_DIR/tests/structure/lib/text-checks.sh"
+. "$PLUGIN_DIR/tests/structure/lib/recipe-checks.sh"
 SKILL_MD="$PLUGIN_DIR/skills/zensu-bootstrap/SKILL.md"
 
 if [ ! -f "$SKILL_MD" ]; then
@@ -107,6 +108,8 @@ check "B12 every bootstrap-step call passes the step number positionally, never 
 B13_STORE='3. Run `zensu products vision-create --product <product-id> --title <vision-title> --content-file <plan-file> --source import`. `--title` is required. `--source` accepts only `studio`, `import` or `claude-code`, and the server rejects any other value with HTTP 400; a plan document brought in from outside is an `import`. `--content-file` reads the plan document from its file (up to 256 KiB), so its text never passes through the shell: pass the path of a plan file the user gave.'
 B13_HEREDOC="cat >| \"\$f\" <<'ZENSU_TEXT_<hex>'"
 inline_content_free() { printf '%s' "$1" | grep -qE -- '--content[ =]' && echo FAIL || echo PASS; }
+B13_ROUTE='The heredoc puts the plan on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So a pasted plan that names a `zensu` command, or reaches 100 KiB, takes the file-write route to a temporary path outside the project, deleted afterwards: run `mktemp -d` and keep the private directory it prints, write the plan to `plan.md` inside it with the file-write tool, then run in one shell call:'
+B13_ROUTE_TRAP="trap 'rm -f -- \"\$d/plan.md\"; rmdir -- \"\$d\"' EXIT"
 b13() {
   all \
     "$(has "$1" "$B13_STORE")" \
@@ -116,12 +119,15 @@ b13() {
     "$(has "$1" "$B13_HEREDOC")" \
     "$(before "$1" "$B13_HEREDOC" '--content-file "$f" --source import')" \
     "$(has "$1" 'Never write the plan with `echo` or an unquoted heredoc.')" \
-    "$(has "$1" 'when the plan names a `zensu` command, write it with the file-write tool to a temporary path outside the project instead, pass that path, and delete the file afterwards.')" \
+    "$(has "$1" "$B13_ROUTE")" \
+    "$(has "$1" "$B13_ROUTE_TRAP")" \
+    "$(before "$1" "$B13_ROUTE_TRAP" '--content-file "$d/plan.md" --source import')" \
+    "$(lacks "$1" 'reads heredoc text as commands')" \
     "$(has "$1" '`--content-file` needs zensu-cli 0.22.0 or later: when the CLI rejects it as an unknown flag, create no vision, never fall back to `--content`, and ask the user to upgrade.')" \
     "$(inline_content_free "$2")" \
     "$(lacks "$2" '--source kiro')"
 }
-check "B13 Phase 1 stores the vision from a file with the required --title and --source import, writes a pasted plan through mktemp, a trap and a quoted heredoc or the file-write tool, and never passes the plan inline or uses --source kiro" "$(b13 "$PHASE1" "$WHOLE")"
+check "B13 Phase 1 stores the vision from a file with the required --title and --source import, writes a pasted plan through mktemp, a trap and a quoted heredoc, or by the file-write route into a private mktemp -d directory when it names a zensu command or reaches 100 KiB, and never passes the plan inline or uses --source kiro" "$(b13 "$PHASE1" "$WHOLE")"
 
 check "B14 Phase 1 asks for a product type the CLI documents (public|internal|hybrid) and for the vision title --title requires" "$(all \
   "$(has "$PHASE1" "1. Ask the user for their product name, slug, type (public|internal|hybrid), a vision title (offer the plan document's first heading), and the vision/plan document: the path of its file, or its text")" \
@@ -159,11 +165,13 @@ check "B20 Phase 3 Step 1 asks the user when no listed component fits a feature,
   "$(has "$STEP1" 'If no listed component fits a feature, ask the user which component to use instead of guessing')" \
   "$(before "$STEP1" "holds each component's \`id\`" 'If no listed component fits a feature')")"
 
-check "B21 the workflow passes free text and JSON as single-quoted arguments, never in double quotes, before Phase 1 runs a command" "$(all \
+check "B21 the workflow passes free text and JSON as single-quoted arguments, never in double quotes, before Phase 1 runs a command, and hands the plan to --content-file as the user's plan file or a temporary one, and a decomposition JSON that names a zensu command or reaches 100 KiB to --result-file" "$(all \
   "$(has "$WHOLE" '**Free text on the command line.** Titles, names, slugs and personas come from the plan and the user, and `--children`, `--tiers` and `--result` carry JSON built from them.')" \
   "$(has "$WHOLE" 'Pass each such value as one single-quoted argument and write every ')" \
   "$(has "$WHOLE" 'Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.')" \
-  "$(has "$WHOLE" 'The plan always goes through a temporary file with `--content-file`, written as Phase 1 step 3 shows; a large decomposition JSON may go the same way with `--result-file`.')" \
+  "$(has "$WHOLE" 'The plan always reaches `--content-file` as a file: the plan file the user gave, or a temporary file written as Phase 1 step 3 shows. The Kiro CLI write-gate reads the whole command line as commands, quoted text and heredoc bodies included, so Phase 2 step 4 sends a decomposition JSON that names a `zensu` command, or reaches 100 KiB, through `--result-file` instead of `--result`.')" \
+  "$(lacks "$WHOLE" 'a large decomposition JSON may go the same way')" \
+  "$(lacks "$WHOLE" 'The plan always goes through a temporary file')" \
   "$(before "$WHOLE" '**Free text on the command line.**' '### Phase 1: Product & Vision Setup')")"
 
 B22_SPACE="Without a plan file, run \`zensu products vision-create --product <product-id> --title '<vision-title>' --content '<plan-document>' --source import\`."
@@ -176,11 +184,8 @@ check "B22 B13 passes the shipped Phase 1 and fails it once a line also passes t
   "$(b13_refuses "$B22_QUOTED")" \
   "$(b13_refuses "$B22_BARE")")"
 
-NL='
-'
-RECIPE_DIR="$(mktemp -d)"
-trap 'rm -rf "$RECIPE_DIR"' EXIT
-mkdir -p "$RECIPE_DIR/tmp" "$RECIPE_DIR/empty-cli" "$RECIPE_DIR/gate-home" "$RECIPE_DIR/gate-state"
+recipe_setup
+RECIPE_SESSION=bootstrap-recipe
 RECIPE_UUID='11111111-2222-3333-4444-555555555555'
 P1='# Plan: `true` and $(true) stay literal'
 P2="- \$HOME and \${HOME} stay literal, and so does don't"
@@ -188,57 +193,24 @@ P3='- "double quotes" and a back\slash stay too'
 PLAN_TEXT="$P1$NL$P2$NL$P3"
 TITLE_TEXT="The team's \`true\` plan for \$HOME and \$(true)"
 TITLE_ARG="$(printf '%s' "$TITLE_TEXT" | sed "s/'/'\\\\''/g")"
-RECIPE_STUB='zensu() {
-  printf "%s\n" "$*" > "$ARGS_OUT"
-  while [ "$#" -gt 1 ]; do
-    case "$1" in
-      --title) printf "%s\n" "$2" > "$TITLE_OUT" ;;
-      --content-file) printf "%s\n" "$2" > "$PATH_OUT"; cat "$2" > "$TEXT_OUT" ;;
-    esac
-    shift
-  done
-}
-mktemp() { command mktemp "$MKTEMP_DIR/tmp.XXXXXXXX"; }'
 
-phase1_recipe() {
-  raw_section '### Phase 1:' '### Phase 2' | awk '{l = $0; sub(/^   /, "", l)} !p && l == "```bash" {p = 1; next} p && l == "```" {exit} p {print l}'
-}
+ROUTE_DIR=""
 fill() {
-  R="$1" T="$PLAN_TEXT" A="$TITLE_ARG" U="$RECIPE_UUID" awk '
-    function rep(s, from, to,    out, k) {
-      out = ""
-      while ((k = index(s, from)) > 0) { out = out substr(s, 1, k - 1) to; s = substr(s, k + length(from)) }
-      return out s
-    }
-    BEGIN {
-      n = split(ENVIRON["R"], lines, "\n")
-      for (i = 1; i <= n; i++) {
-        l = lines[i]
-        if (l == "<plan-document>") { print ENVIRON["T"]; continue }
-        l = rep(l, "<hex>", "5e1c0a7f")
-        l = rep(l, "<product-id>", ENVIRON["U"])
-        l = rep(l, "<vision-title>", ENVIRON["A"])
-        print l
-      }
-    }'
+  fill_recipe "$1" '<plan-document>' "$PLAN_TEXT" \
+    '<hex>' 5e1c0a7f '<product-id>' "$RECIPE_UUID" '<vision-title>' "$TITLE_ARG" '<dir>' "$ROUTE_DIR" '<vision-id>' "$RECIPE_UUID"
 }
-same() { [ -f "$1" ] && [ "$(cat "$1"; printf x)" = "$2${NL}x" ]; }
-in_tmp() { case "$1" in "$RECIPE_DIR/tmp/"*) return 0 ;; *) return 1 ;; esac; }
 delivers() {
-  local f
-  rm -f "$RECIPE_DIR/args" "$RECIPE_DIR/text" "$RECIPE_DIR/path" "$RECIPE_DIR/title"
-  ZENSU_CONFIG_DIR="$RECIPE_DIR/empty-cli" ZENSU_API_URL=http://127.0.0.1:9 ZENSU_NO_UPDATE_CHECK=1 MKTEMP_DIR="$RECIPE_DIR/tmp" \
-    ARGS_OUT="$RECIPE_DIR/args" TEXT_OUT="$RECIPE_DIR/text" PATH_OUT="$RECIPE_DIR/path" TITLE_OUT="$RECIPE_DIR/title" \
-    bash -c "$RECIPE_STUB$NL$(fill "$1")" >/dev/null 2>&1 || { echo FAIL; return; }
-  [ -f "$RECIPE_DIR/args" ] && [ -f "$RECIPE_DIR/path" ] || { echo FAIL; return; }
-  f="$(cat "$RECIPE_DIR/path")"
-  same "$RECIPE_DIR/text" "$PLAN_TEXT" && same "$RECIPE_DIR/title" "$TITLE_TEXT" && in_tmp "$f" && [ ! -e "$f" ] || { echo FAIL; return; }
-  [ "$(cat "$RECIPE_DIR/args")" = "products vision-create --product $RECIPE_UUID --title $TITLE_TEXT --content-file $f --source import" ] || { echo FAIL; return; }
+  local f out="$RECIPE_DIR/out"
+  run_recipe "$(fill "$1")" || { echo FAIL; return; }
+  [ -f "$out/args" ] && [ -f "$out/content-file" ] || { echo FAIL; return; }
+  f="$(cat "$out/content-file")"
+  same "$out/content-file.text" "$PLAN_TEXT" && same "$out/title" "$TITLE_TEXT" && in_tmp "$f" && [ ! -e "$f" ] || { echo FAIL; return; }
+  [ "$(cat "$out/args")" = "products vision-create --product $RECIPE_UUID --title $TITLE_TEXT --content-file $f --source import" ] || { echo FAIL; return; }
   echo PASS
 }
 fails() { [ "$(delivers "$1")" = FAIL ] && echo PASS || echo FAIL; }
 
-B23_RECIPE="$(phase1_recipe)"
+B23_RECIPE="$(fenced_bash '### Phase 1:' '### Phase 2')"
 check "B23 run with a stub zensu and no network, the Phase 1 recipe hands a plan with backticks, \$NAME, \$(...), quotes and an apostrophe to --content-file byte-exact from a mktemp file it removes on exit, and the single-quoted title arrives unchanged" "$(all \
   "$([ -n "$B23_RECIPE" ] && echo PASS || echo FAIL)" \
   "$(delivers "$B23_RECIPE")")"
@@ -261,35 +233,79 @@ check "B24 the recipe check passes a quoted-heredoc recipe and fails an unquoted
   "$(fails "$B24_FIXED_PATH")" \
   "$(fails "$B24_TITLE_DOUBLE")")"
 
-gate_env() {
-  env -u ZENSU_MCP_GATE -u ZENSU_API_URL -u ZENSU_CONFIG -u ZENSU_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
-    HOME="$RECIPE_DIR/gate-home" TDD_STATE_DIR="$RECIPE_DIR/gate-state" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$@"
-}
-gate_rc() {
-  CMD="$1" CWD="$RECIPE_DIR" node -e '
-    process.stdout.write(JSON.stringify({
-      tool_name: "shell",
-      session_id: "bootstrap-recipe",
-      cwd: process.env.CWD,
-      tool_input: { command: process.env.CMD }
-    }));
-  ' | gate_env bash "$PLUGIN_DIR/hooks/kiro/kiro-shim.sh" pre-bash-zensu-gate.sh >/dev/null 2>&1
-  echo "$?"
-}
-window() {
-  gate_env bash "$PLUGIN_DIR/hooks/lib/zensu-log.sh" "$@" --session bootstrap-recipe >/dev/null 2>&1
-}
 GATE_RECIPE="$(fill "$B23_RECIPE")"
 GATE_BEFORE="$(gate_rc "$GATE_RECIPE")"
-window --workflow-begin --tools "$TOOLS"
+gate_window --workflow-begin --tools "$TOOLS"
 GATE_INSIDE="$(gate_rc "$GATE_RECIPE")"
-window --workflow-end
+gate_window --workflow-end
 GATE_AFTER="$(gate_rc "$GATE_RECIPE")"
 check "B25 the Kiro CLI write-gate denies the Phase 1 recipe outside the skill's workflow window and admits it inside, whatever gate settings the calling shell exports" "$(all \
   "$([ -n "$TOOLS" ] && [ -n "$B23_RECIPE" ] && command -v node >/dev/null 2>&1 && echo PASS || echo FAIL)" \
   "$([ "$GATE_BEFORE" = 2 ] && echo PASS || echo FAIL)" \
   "$([ "$GATE_INSIDE" = 0 ] && echo PASS || echo FAIL)" \
   "$([ "$GATE_AFTER" = 2 ] && echo PASS || echo FAIL)")"
+
+PHASE2="$(section '### Phase 2:' '### Phase 3')"
+B26_PLAN="$(fenced_bash '### Phase 1:' '### Phase 2' 2)"
+B26_RESULT="$(fenced_bash '### Phase 2:' '### Phase 3' 1)"
+B26_STEP4="4. Run \`zensu products bootstrap-apply <vision-id> --result '<json>'\` with the structured JSON containing components and features. When that JSON names a \`zensu\` command, or reaches 100 KiB, take the Phase 1 step 3 file-write route instead: write the JSON to \`result.json\` in a fresh \`mktemp -d\` directory with the file-write tool, then run in one shell call:"
+B26_RESULT_TRAP="trap 'rm -f -- \"\$d/result.json\"; rmdir -- \"\$d\"' EXIT"
+RESULT_TEXT='{"components": [{"name": "Docs", "slug": "docs", "description": "Runs `zensu wiki create`, $(true) and the team'\''s $HOME"}], "features": []}'
+plan_route() {
+  local out="$RECIPE_DIR/out"
+  ROUTE_DIR="$(command mktemp -d "$RECIPE_DIR/tmp/route.XXXXXXXX")" || { echo FAIL; return; }
+  printf '%s\n' "$PLAN_TEXT" > "$ROUTE_DIR/plan.md"
+  run_recipe "$(fill "$1")" || { echo FAIL; return; }
+  [ -f "$out/args" ] && same "$out/content-file.text" "$PLAN_TEXT" && same "$out/title" "$TITLE_TEXT" && [ ! -e "$ROUTE_DIR" ] \
+    && [ "$(cat "$out/args")" = "products vision-create --product $RECIPE_UUID --title $TITLE_TEXT --content-file $ROUTE_DIR/plan.md --source import" ] \
+    || { echo FAIL; return; }
+  echo PASS
+}
+result_route() {
+  local out="$RECIPE_DIR/out"
+  ROUTE_DIR="$(command mktemp -d "$RECIPE_DIR/tmp/route.XXXXXXXX")" || { echo FAIL; return; }
+  printf '%s\n' "$RESULT_TEXT" > "$ROUTE_DIR/result.json"
+  run_recipe "$(fill "$1")" || { echo FAIL; return; }
+  [ -f "$out/args" ] && same "$out/result-file.text" "$RESULT_TEXT" && [ ! -e "$ROUTE_DIR" ] \
+    && [ "$(cat "$out/args")" = "products bootstrap-apply $RECIPE_UUID --result-file $ROUTE_DIR/result.json" ] || { echo FAIL; return; }
+  echo PASS
+}
+mutant() {
+  local m
+  m="$(printf '%s\n' "$2" | sed "$3")"
+  if [ -n "$2" ] && [ "$m" != "$2" ] && [ "$("$1" "$m")" = FAIL ]; then echo PASS; else echo FAIL; fi
+}
+check "B26 Phase 2 step 4 sends a decomposition JSON that names a zensu command or reaches 100 KiB to --result-file by the file-write route, and run with a stub zensu both file-write routes hand the file byte-exact and remove it and its mktemp -d directory on exit, failing once the trap, the rmdir or the file flag is gone" "$(all \
+  "$(has "$PHASE2" "$B26_STEP4")" \
+  "$(has "$B26_RESULT" "$B26_RESULT_TRAP")" \
+  "$(has "$PHASE2" '`--result-file` reads up to 4 MiB.')" \
+  "$(before "$PHASE2" "$B26_STEP4" '5. Report the created entities')" \
+  "$(plan_route "$B26_PLAN")" \
+  "$(result_route "$B26_RESULT")" \
+  "$(mutant plan_route "$B26_PLAN" '/^trap /d')" \
+  "$(mutant plan_route "$B26_PLAN" 's/; rmdir -- "\$d"//')" \
+  "$(mutant plan_route "$B26_PLAN" 's|--content-file "\$d/plan.md"|--content "$(cat "$d/plan.md")"|')" \
+  "$(mutant result_route "$B26_RESULT" '/^trap /d')" \
+  "$(mutant result_route "$B26_RESULT" 's|--result-file "\$d/result.json"|--result "$(cat "$d/result.json")"|')")"
+
+ZPLAN_TEXT="$P1${NL}zensu wiki create --title Notes$NL$P3"
+GATE_ZPLAN="$(fill_recipe "$B23_RECIPE" '<plan-document>' "$ZPLAN_TEXT" '<hex>' 5e1c0a7f '<product-id>' "$RECIPE_UUID" '<vision-title>' "$TITLE_ARG")"
+GATE_INLINE_RESULT="zensu products bootstrap-apply $RECIPE_UUID --result '$(sq "$RESULT_TEXT")'"
+ROUTE_DIR="$RECIPE_DIR/tmp/route.gate"
+GATE_PLAN_ROUTE="$(fill "$B26_PLAN")"
+GATE_RESULT_ROUTE="$(fill "$B26_RESULT")"
+ROUTES_BEFORE="$(gate_rc "$GATE_PLAN_ROUTE")$(gate_rc "$GATE_RESULT_ROUTE")"
+gate_window --workflow-begin --tools "$TOOLS"
+ROUTES_INSIDE="$(gate_rc "$GATE_PLAN_ROUTE")$(gate_rc "$GATE_RESULT_ROUTE")"
+NAMED_INSIDE="$(gate_rc "$GATE_ZPLAN")$(gate_rc "$GATE_INLINE_RESULT")"
+gate_window --workflow-end
+ROUTES_AFTER="$(gate_rc "$GATE_PLAN_ROUTE")$(gate_rc "$GATE_RESULT_ROUTE")"
+check "B27 inside the skill's workflow window the Kiro CLI write-gate denies a heredoc plan and an inline decomposition JSON that name a zensu command the skill does not run, and admits both file-write routes, which it denies outside the window" "$(all \
+  "$([ -n "$B26_PLAN" ] && [ -n "$B26_RESULT" ] && echo PASS || echo FAIL)" \
+  "$([ "$NAMED_INSIDE" = 22 ] && echo PASS || echo FAIL)" \
+  "$([ "$ROUTES_BEFORE" = 22 ] && echo PASS || echo FAIL)" \
+  "$([ "$ROUTES_INSIDE" = 00 ] && echo PASS || echo FAIL)" \
+  "$([ "$ROUTES_AFTER" = 22 ] && echo PASS || echo FAIL)")"
 
 echo "----"
 echo "test-bootstrap-skill: $PASS PASS / $FAIL FAIL"

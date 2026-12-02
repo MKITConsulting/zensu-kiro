@@ -3,6 +3,7 @@ set -u
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$PLUGIN_DIR/tests/structure/lib/text-checks.sh"
+. "$PLUGIN_DIR/tests/structure/lib/recipe-checks.sh"
 SKILL_MD="$PLUGIN_DIR/skills/zensu-ghost-scan/SKILL.md"
 
 if [ ! -f "$SKILL_MD" ]; then
@@ -103,10 +104,16 @@ check "G15 Phase 4 reads each candidate UUID from the candidates JSON and maps e
   "$(has "$PHASE4" "Each UUID is the \`id\` of the candidate's step 1 entry: map every row the user picked through its slug (\`candidate_slug\`), and never pass a row number or a slug.")" \
   "$(before "$PHASE4" "each entry's \`id\` is the candidate's UUID" 'zensu ghost batch <scan-id>')")"
 
-check "G16 the Phase 1 resume check runs only for a scan id the user names, resumes a pending review or an approved scan that was never applied, and otherwise moves on" "$(all \
+RESUME_CALL='run `zensu ghost candidates <scan-id> --product <product-id>` to check it'
+check "G16 the Phase 1 resume check runs only for a scan id the user names, resumes a pending review or an approved scan that was never applied, tells the user and moves on when the scan has nothing left or the candidates call fails, and otherwise moves on" "$(all \
   "$(has "$PHASE1" '5. **Resume check:** The CLI has no command that lists scans, so ask whether the user has the id of an earlier scan (`zensu ghost scan` prints it when it creates one, and Phase 3 step 3 shows it).')" \
   "$(has "$PHASE1" "when any entry's \`review_status\` is still \`pending\`, ask the user whether to resume that scan at Phase 4 or start a new scan;")" \
-  "$(has "$PHASE1" "when none is pending but an \`approved\` entry's \`created_feature_id\` is still null, its candidates were approved and never applied, so offer to resume at Phase 4 step 5 (\`ghost apply\`).")" \
+  "$(has "$PHASE1" "when none is pending but an \`approved\` entry's \`created_feature_id\` is still null, its candidates were approved and never applied, so offer to resume at Phase 4 step 5 (\`ghost apply\`);")" \
+  "$(has "$PHASE1" "when none is pending and every \`approved\` entry has a \`created_feature_id\`, the scan has nothing left to review or apply, so tell the user and go on to step 6.")" \
+  "$(has "$PHASE1" "When \`zensu ghost candidates\` fails, for an unknown id or another product's scan, tell the user that scan cannot be resumed, naming the CLI's error, and go on to step 6.")" \
+  "$(before "$PHASE1" "$RESUME_CALL" 'the scan has nothing left to review or apply')" \
+  "$(before "$PHASE1" "$RESUME_CALL" 'When `zensu ghost candidates` fails')" \
+  "$(before "$PHASE1" 'When `zensu ghost candidates` fails' 'A resumed scan skips Phases 2 and 3')" \
   "$(has "$PHASE1" 'A resumed scan skips Phases 2 and 3, so this session has no Phase 2b draft journeys; Phase 5 step 2 drafts them. Without a scan id, go on to step 6')" \
   "$(lacks "$PHASE1" 'to check an open scan')")"
 
@@ -135,12 +142,137 @@ check "G20 draft journeys carry step titles the user approves, and a resumed sca
   "$(has "$PHASE5" 'over the repo and the applied features, and tell the user these drafts are new.')" \
   "$(has "$PHASE5" '4. Present the proposed journeys as a table (title, persona, ordered steps with their step titles → features).')")"
 
-check "G21 the workflow passes free text and JSON as single-quoted arguments, never in double quotes, before Phase 1 runs a command" "$(all \
-  "$(has "$WHOLE" '**Free text on the command line.** Titles, slugs, personas and rejection reasons come from the scanned repository and its plan documents, and `--candidates` and `--components` carry JSON built from them.')" \
+check "G21 the workflow passes free text, JSON, the repository URL and the branch as single-quoted arguments, never in double quotes, before Phase 1 runs a command, and sends JSON that names a zensu command or reaches 100 KiB through the file-write route to a temporary path outside the project, deleted afterwards" "$(all \
+  "$(has "$WHOLE" '**Free text on the command line.** Titles, slugs, personas and rejection reasons come from the scanned repository and its plan documents, and `--candidates` and `--components` carry JSON built from them; the repository URL and the branch come from the repository too.')" \
   "$(has "$WHOLE" 'Pass each such value as one single-quoted argument and write every ')" \
   "$(has "$WHOLE" 'Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.')" \
-  "$(has "$WHOLE" 'A large candidate JSON may go through a temporary file with `--candidates-file`, written through a heredoc whose delimiter is quoted and carries random hex; when that JSON names a `zensu` command, write the file with the file-write tool instead, because the Kiro CLI write-gate reads heredoc text as commands.')" \
+  "$(has "$WHOLE" 'The Kiro CLI write-gate reads the whole command line as commands, quoted text and heredoc bodies included, so JSON that names a `zensu` command never goes on it: Phase 3 step 1 sends such JSON, and JSON of 100 KiB or more, through `--candidates-file` by the file-write route, to a temporary path outside the project, deleted afterwards.')" \
+  "$(lacks "$WHOLE" 'with `--candidates-file`, written through a heredoc')" \
+  "$(lacks "$WHOLE" 'reads heredoc text as commands')" \
   "$(before "$WHOLE" '**Free text on the command line.**' '### Phase 1: Setup & Context')")"
+
+G23_RECIPE="$(fenced_bash '### Phase 3:' '### Phase 4' 1)"
+G26_RECIPE="$(fenced_bash '### Phase 3:' '### Phase 4' 2)"
+G22_MAIN="1. Run \`zensu ghost scan --product <product-id> --repo-url '<url>' --branch '<branch>' --candidates '<json>'\`."
+G22_INTRO="Inline \`--candidates\` suits JSON under 100 KiB that names no \`zensu\` command. Such JSON may instead go through a temporary file with \`--candidates-file\`, which spares the \`'\\''\` escaping: write the file in the same shell call, through a heredoc whose delimiter is quoted and carries random hex, and remove it on exit:"
+G22_HEREDOC="cat >| \"\$f\" <<'ZENSU_TEXT_<hex>'"
+G22_CALL="zensu ghost scan --product <product-id> --repo-url '<url>' --branch '<branch>' \\"
+G22_ROUTE='Both ways put the JSON on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So JSON that names a `zensu` command, or reaches 100 KiB, takes the file-write route: run `mktemp -d` and keep the private directory it prints, write the JSON to `candidates.json` inside it with the file-write tool, then run in one shell call:'
+G22_TRAP="trap 'rm -f -- \"\$d/candidates.json\"; rmdir -- \"\$d\"' EXIT"
+check "G22 Phase 3 step 1 quotes the repository URL and the branch, keeps inline or heredoc JSON under 100 KiB and free of zensu commands, and sends any other JSON through a file the file-write tool writes in a private mktemp -d directory that one shell call removes on exit" "$(all \
+  "$(has "$PHASE3" "$G22_MAIN")" \
+  "$(has "$PHASE3" "$G22_INTRO")" \
+  "$(has "$PHASE3" 'f="$(mktemp)" || exit 1')" \
+  "$(has "$PHASE3" "trap 'rm -f \"\$f\"' EXIT")" \
+  "$(has "$PHASE3" "$G22_HEREDOC")" \
+  "$(before "$PHASE3" "$G22_HEREDOC" '--candidates-file "$f"')" \
+  "$(has "$PHASE3" 'Replace `<hex>` with eight random hex digits, new for each call and the same on both lines.')" \
+  "$(has "$PHASE3" 'Never write the JSON with `echo` or an unquoted heredoc.')" \
+  "$(has "$PHASE3" "$G22_ROUTE")" \
+  "$(has "$G26_RECIPE" "d='<dir>'")" \
+  "$(has "$G26_RECIPE" "$G22_TRAP")" \
+  "$(has "$G26_RECIPE" '  --candidates-file "$d/candidates.json"')" \
+  "$(has "$G23_RECIPE" "$G22_CALL")" \
+  "$(has "$G26_RECIPE" "$G22_CALL")" \
+  "$(has "$PHASE3" '`--candidates-file` reads up to 4 MiB. `--components` JSON follows the same rules through `--components-file`: on the file-write route, write it to `components.json` in the same directory, pass `--components-file "$d/components.json"`, and remove it in the same trap.')" \
+  "$(lacks "$WHOLE" '--repo-url <url>')" \
+  "$(lacks "$WHOLE" '--branch <branch>')" \
+  "$(lacks "$WHOLE" '(up to 4 MiB)')" \
+  "$(before "$PHASE3" "$G22_MAIN" "$G22_INTRO")" \
+  "$(before "$PHASE3" "$G22_INTRO" "$G22_ROUTE")" \
+  "$(before "$PHASE3" "$G22_ROUTE" '2. **Pre-submit self-check.**')")"
+
+recipe_setup
+RECIPE_SESSION=ghost-scan-recipe
+RECIPE_UUID='11111111-2222-3333-4444-555555555555'
+URL_TEXT='https://example.test/acme/shop.git#$(true)`true`;true|true&true'
+BRANCH_TEXT="feat/it's-\$(true)-\`true\`;true|true&true"
+ROUTE_DIR=""
+J1='[{"slug": "billing", "title": "The team'\''s `true` billing for $HOME and ${HOME}",'
+J2=' "description": "Runs $(true), keeps \"double quotes\" and a back\\slash",'
+J3=' "detectedSourceFiles": ["src/billing/invoice.ts"], "detectedTestFiles": [], "detectedDocFiles": []}]'
+JSON_TEXT="$J1$NL$J2$NL$J3"
+
+fill() {
+  fill_recipe "$1" '<candidates-json>' "$JSON_TEXT" \
+    '<hex>' 5e1c0a7f '<product-id>' "$RECIPE_UUID" '<url>' "$(sq "$URL_TEXT")" '<branch>' "$(sq "$BRANCH_TEXT")" '<dir>' "$ROUTE_DIR"
+}
+args_ok() {
+  [ "$(cat "$RECIPE_DIR/out/args")" = "ghost scan --product $RECIPE_UUID --repo-url $URL_TEXT --branch $BRANCH_TEXT --candidates-file $1" ]
+}
+delivers() {
+  local f out="$RECIPE_DIR/out"
+  run_recipe "$(fill "$1")" || { echo FAIL; return; }
+  [ -f "$out/args" ] && [ -f "$out/candidates-file" ] || { echo FAIL; return; }
+  f="$(cat "$out/candidates-file")"
+  same "$out/candidates-file.text" "$JSON_TEXT" && same "$out/repo-url" "$URL_TEXT" && same "$out/branch" "$BRANCH_TEXT" \
+    && in_tmp "$f" && [ ! -e "$f" ] && args_ok "$f" || { echo FAIL; return; }
+  echo PASS
+}
+route_delivers() {
+  local out="$RECIPE_DIR/out"
+  ROUTE_DIR="$(command mktemp -d "$RECIPE_DIR/tmp/route.XXXXXXXX")" || { echo FAIL; return; }
+  printf '%s\n' "$JSON_TEXT" > "$ROUTE_DIR/candidates.json"
+  run_recipe "$(fill "$1")" || { echo FAIL; return; }
+  [ -f "$out/args" ] && same "$out/candidates-file.text" "$JSON_TEXT" && same "$out/repo-url" "$URL_TEXT" \
+    && same "$out/branch" "$BRANCH_TEXT" && [ ! -e "$ROUTE_DIR" ] && args_ok "$ROUTE_DIR/candidates.json" || { echo FAIL; return; }
+  echo PASS
+}
+mutant() {
+  local m
+  m="$(printf '%s\n' "$2" | sed "$3")"
+  if [ -n "$2" ] && [ "$m" != "$2" ] && [ "$("$1" "$m")" = FAIL ]; then echo PASS; else echo FAIL; fi
+}
+
+check "G23 run with a stub zensu and no network, the Phase 3 heredoc recipe hands a candidate JSON with backticks, \$NAME, \${NAME}, \$(...), quotes, an apostrophe and a backslash to --candidates-file byte-exact from a mktemp file it removes on exit, and a repository URL and branch carrying an apostrophe, \$(...), a backtick span, ;, | and & arrive unchanged" "$(all \
+  "$([ -n "$G23_RECIPE" ] && echo PASS || echo FAIL)" \
+  "$(delivers "$G23_RECIPE")")"
+
+check "G24 the recipe check passes the shipped heredoc recipe and fails it once its heredoc delimiter is unquoted, its trap is gone, the JSON is passed inline, the file sits at a fixed path, or the URL or the branch loses its quotes" "$(all \
+  "$(delivers "$G23_RECIPE")" \
+  "$(mutant delivers "$G23_RECIPE" "s/<<'ZENSU_TEXT_<hex>'/<<ZENSU_TEXT_<hex>/")" \
+  "$(mutant delivers "$G23_RECIPE" '/^trap /d')" \
+  "$(mutant delivers "$G23_RECIPE" 's/--candidates-file "\$f"/--candidates "$(cat "$f")"/')" \
+  "$(mutant delivers "$G23_RECIPE" "s|^f=\"\$(mktemp)\" .*|f=\"$RECIPE_DIR/fixed.json\"|")" \
+  "$(mutant delivers "$G23_RECIPE" "s/'<url>'/<url>/")" \
+  "$(mutant delivers "$G23_RECIPE" "s/'<branch>'/<branch>/")")"
+
+TOOLS="$(sed -n 's/.*--workflow-begin --tools "\([^"]*\)".*/\1/p' "$SKILL_MD" | head -1)"
+GATE_RECIPE="$(fill "$G23_RECIPE")"
+GATE_BEFORE="$(gate_rc "$GATE_RECIPE")"
+gate_window --workflow-begin --tools "$TOOLS"
+GATE_INSIDE="$(gate_rc "$GATE_RECIPE")"
+gate_window --workflow-end
+GATE_AFTER="$(gate_rc "$GATE_RECIPE")"
+check "G25 the Kiro CLI write-gate denies the Phase 3 heredoc recipe outside the skill's workflow window and admits it inside, whatever gate settings the calling shell exports" "$(all \
+  "$([ -n "$TOOLS" ] && [ -n "$G23_RECIPE" ] && command -v node >/dev/null 2>&1 && echo PASS || echo FAIL)" \
+  "$([ "$GATE_BEFORE" = 2 ] && echo PASS || echo FAIL)" \
+  "$([ "$GATE_INSIDE" = 0 ] && echo PASS || echo FAIL)" \
+  "$([ "$GATE_AFTER" = 2 ] && echo PASS || echo FAIL)")"
+
+check "G26 run with a stub zensu and no network, the Phase 3 file-write route hands the file the file-write tool wrote to --candidates-file byte-exact and removes the file and its mktemp -d directory on exit, and the check fails once the trap, the rmdir or the file flag is gone" "$(all \
+  "$([ -n "$G26_RECIPE" ] && echo PASS || echo FAIL)" \
+  "$(route_delivers "$G26_RECIPE")" \
+  "$(mutant route_delivers "$G26_RECIPE" '/^trap /d')" \
+  "$(mutant route_delivers "$G26_RECIPE" 's/; rmdir -- "\$d"//')" \
+  "$(mutant route_delivers "$G26_RECIPE" 's|--candidates-file "\$d/candidates.json"|--candidates "$(cat "$d/candidates.json")"|')")"
+
+ZJSON_TEXT='[{"slug": "docs", "title": "Docs (zensu wiki create)", "detectedSourceFiles": [], "detectedTestFiles": [], "detectedDocFiles": []}]'
+INLINE_CMD="zensu ghost scan --product $RECIPE_UUID --repo-url 'https://example.test/acme/shop.git' --branch 'main' --candidates '$(sq "$ZJSON_TEXT")'"
+ROUTE_DIR="$RECIPE_DIR/tmp/route.gate"
+GATE_ROUTE="$(fill "$G26_RECIPE")"
+ROUTE_BEFORE="$(gate_rc "$GATE_ROUTE")"
+gate_window --workflow-begin --tools "$TOOLS"
+ROUTE_INSIDE="$(gate_rc "$GATE_ROUTE")"
+INLINE_INSIDE="$(gate_rc "$INLINE_CMD")"
+gate_window --workflow-end
+ROUTE_AFTER="$(gate_rc "$GATE_ROUTE")"
+check "G27 inside the skill's workflow window the Kiro CLI write-gate denies inline candidate JSON that names a zensu command the skill does not run, and admits the file-write route, which it denies outside the window" "$(all \
+  "$([ -n "$G26_RECIPE" ] && echo PASS || echo FAIL)" \
+  "$([ "$INLINE_INSIDE" = 2 ] && echo PASS || echo FAIL)" \
+  "$([ "$ROUTE_BEFORE" = 2 ] && echo PASS || echo FAIL)" \
+  "$([ "$ROUTE_INSIDE" = 0 ] && echo PASS || echo FAIL)" \
+  "$([ "$ROUTE_AFTER" = 2 ] && echo PASS || echo FAIL)")"
 
 echo "----"
 echo "test-ghost-scan-skill: $PASS PASS / $FAIL FAIL"

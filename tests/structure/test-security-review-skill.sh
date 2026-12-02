@@ -3,6 +3,7 @@ set -u
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$PLUGIN_DIR/tests/structure/lib/text-checks.sh"
+. "$PLUGIN_DIR/tests/structure/lib/recipe-checks.sh"
 SKILL_MD="$PLUGIN_DIR/skills/zensu-security-review/SKILL.md"
 PLM_CLI="$PLUGIN_DIR/agents/prompts/zensu-plm.md"
 PLM_IDE="$PLUGIN_DIR/agents/ide/zensu-plm.md"
@@ -156,24 +157,9 @@ check "M18 Step 6 keeps the findings and the conditions off the command line: th
   "$(lacks "$WHOLE" '--findings "')" \
   "$(lacks "$WHOLE" '--conditions "')")"
 
-zensu() {
-  printf '%s\n' "$*" > "$ARGS_OUT"
-  while [ "$#" -gt 1 ]; do
-    case "$1" in
-      --findings-file) printf '%s\n' "$2" > "$PATH_OUT"; cat "$2" > "$TEXT_OUT" ;;
-      --conditions-file) printf '%s\n' "$2" > "$CPATH_OUT"; cat "$2" > "$CTEXT_OUT" ;;
-    esac
-    shift
-  done
-}
-mktemp() { command mktemp "$MKTEMP_DIR/tmp.XXXXXXXX"; }
-
-RECIPE_DIR="$(command mktemp -d)"
-trap 'rm -rf "$RECIPE_DIR"' EXIT
-mkdir -p "$RECIPE_DIR/tmp" "$RECIPE_DIR/empty-cli" "$RECIPE_DIR/gate-home" "$RECIPE_DIR/gate-state"
+recipe_setup
+RECIPE_SESSION=security-review-recipe
 RECIPE_UUID='11111111-2222-3333-4444-555555555555'
-NL='
-'
 L1='## Findings'
 L2='- `true` and $(true) stay literal'
 L3="- \$HOME and \${HOME} stay literal, and so does don't"
@@ -184,7 +170,6 @@ C2='- add a `rate-limit` test for $(the login route) first'
 C3="- don't log \$TOKEN or \${SECRET}"
 CONDITIONS_TEXT="$C1$NL$C2$NL$C3"
 
-recipe() { printf '%s\n' "$1" | awk -v want="$2" '$0 == "```bash" {n++; if (n == want) {p = 1; next}} p && $0 == "```" {exit} p'; }
 fill() {
   R="$1" T="$FINDINGS_TEXT" C="$CONDITIONS_TEXT" U="$RECIPE_UUID" awk 'BEGIN {
     n = split(ENVIRON["R"], lines, "\n")
@@ -199,32 +184,25 @@ fill() {
     }
   }'
 }
-same() { [ -f "$1" ] && [ "$(cat "$1"; printf x)" = "$2${NL}x" ]; }
-in_tmp() { case "$1" in "$RECIPE_DIR/tmp/"*) return 0 ;; *) return 1 ;; esac; }
 delivers() {
-  local mode="$1" f c want
-  rm -f "$RECIPE_DIR/args" "$RECIPE_DIR/text" "$RECIPE_DIR/path" "$RECIPE_DIR/ctext" "$RECIPE_DIR/cpath"
-  ZENSU_CONFIG_DIR="$RECIPE_DIR/empty-cli" ZENSU_API_URL=http://127.0.0.1:9 ZENSU_NO_UPDATE_CHECK=1 MKTEMP_DIR="$RECIPE_DIR/tmp" \
-    ARGS_OUT="$RECIPE_DIR/args" TEXT_OUT="$RECIPE_DIR/text" PATH_OUT="$RECIPE_DIR/path" \
-    CTEXT_OUT="$RECIPE_DIR/ctext" CPATH_OUT="$RECIPE_DIR/cpath" \
-    bash -c "$(declare -f zensu mktemp)$NL$(fill "$2")" >/dev/null 2>&1 || { echo FAIL; return; }
-  [ -f "$RECIPE_DIR/args" ] && [ -f "$RECIPE_DIR/path" ] || { echo FAIL; return; }
-  f="$(cat "$RECIPE_DIR/path")"
-  same "$RECIPE_DIR/text" "$FINDINGS_TEXT" && in_tmp "$f" && [ ! -e "$f" ] || { echo FAIL; return; }
+  local mode="$1" f c want out="$RECIPE_DIR/out"
+  run_recipe "$(fill "$2")" || { echo FAIL; return; }
+  [ -f "$out/args" ] && [ -f "$out/findings-file" ] || { echo FAIL; return; }
+  f="$(cat "$out/findings-file")"
+  same "$out/findings-file.text" "$FINDINGS_TEXT" && in_tmp "$f" && [ ! -e "$f" ] || { echo FAIL; return; }
   want="security review $RECIPE_UUID --reviewer kiro --type automated --status rejected --findings-file $f"
   if [ "$mode" = conditional ]; then
-    [ -f "$RECIPE_DIR/cpath" ] || { echo FAIL; return; }
-    c="$(cat "$RECIPE_DIR/cpath")"
-    same "$RECIPE_DIR/ctext" "$CONDITIONS_TEXT" && in_tmp "$c" && [ ! -e "$c" ] && [ "$c" != "$f" ] || { echo FAIL; return; }
+    [ -f "$out/conditions-file" ] || { echo FAIL; return; }
+    c="$(cat "$out/conditions-file")"
+    same "$out/conditions-file.text" "$CONDITIONS_TEXT" && in_tmp "$c" && [ ! -e "$c" ] && [ "$c" != "$f" ] || { echo FAIL; return; }
     want="security review $RECIPE_UUID --reviewer kiro --type automated --status conditional --findings-file $f --conditions-file $c"
   fi
-  [ "$(cat "$RECIPE_DIR/args")" = "$want" ] || { echo FAIL; return; }
+  [ "$(cat "$out/args")" = "$want" ] || { echo FAIL; return; }
   echo PASS
 }
 
-STEP6_RAW="$(raw_section '### Step 6:' '### Step 7:')"
-STEP6_RECIPE="$(recipe "$STEP6_RAW" 1)"
-STEP6_CONDITIONAL="$(recipe "$STEP6_RAW" 2)"
+STEP6_RECIPE="$(fenced_bash '### Step 6:' '### Step 7:' 1)"
+STEP6_CONDITIONAL="$(fenced_bash '### Step 6:' '### Step 7:' 2)"
 check "M19 run with a stub zensu and no network, both Step 6 recipes hand findings and conditions with backticks, \$NAME, \$(...), quotes and an apostrophe to the file flags byte-exact, from mktemp files they remove on exit" "$(all \
   "$([ -n "$STEP6_RECIPE" ] && [ -n "$STEP6_CONDITIONAL" ] && echo PASS || echo FAIL)" \
   "$(delivers findings "$STEP6_RECIPE")" \
@@ -262,32 +240,14 @@ check "M21 the recipe check passes quoted-heredoc recipes and fails an unquoted 
   "$([ "$(delivers conditional "$M21_RETRAP")" = FAIL ] && echo PASS || echo FAIL)")"
 
 GATE_TOOLS="$(grep -oE -- '--workflow-begin --tools "[^"]+"' "$SKILL_MD" | head -1 | sed -E 's/.*--tools "([^"]+)"/\1/')"
-gate_env() {
-  env -u ZENSU_MCP_GATE -u ZENSU_API_URL -u ZENSU_CONFIG -u ZENSU_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
-    HOME="$RECIPE_DIR/gate-home" TDD_STATE_DIR="$RECIPE_DIR/gate-state" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$@"
-}
-gate_rc() {
-  CMD="$1" CWD="$RECIPE_DIR" node -e '
-    process.stdout.write(JSON.stringify({
-      tool_name: "shell",
-      session_id: "security-review-recipe",
-      cwd: process.env.CWD,
-      tool_input: { command: process.env.CMD }
-    }));
-  ' | gate_env bash "$PLUGIN_DIR/hooks/kiro/kiro-shim.sh" pre-bash-zensu-gate.sh >/dev/null 2>&1
-  echo "$?"
-}
-window() {
-  gate_env bash "$PLUGIN_DIR/hooks/lib/zensu-log.sh" "$@" --session security-review-recipe >/dev/null 2>&1
-}
 GATE_RECIPE="$(fill "$STEP6_RECIPE")"
 GATE_CONDITIONAL="$(fill "$STEP6_CONDITIONAL")"
 GATE_BEFORE="$(gate_rc "$GATE_RECIPE")"
 GATE_BEFORE_CONDITIONAL="$(gate_rc "$GATE_CONDITIONAL")"
-window --workflow-begin --tools "$GATE_TOOLS"
+gate_window --workflow-begin --tools "$GATE_TOOLS"
 GATE_INSIDE="$(gate_rc "$GATE_RECIPE")"
 GATE_INSIDE_CONDITIONAL="$(gate_rc "$GATE_CONDITIONAL")"
-window --workflow-end
+gate_window --workflow-end
 GATE_AFTER="$(gate_rc "$GATE_RECIPE")"
 GATE_AFTER_CONDITIONAL="$(gate_rc "$GATE_CONDITIONAL")"
 check "M22 the Kiro CLI write-gate denies both Step 6 recipes outside the skill's workflow window and admits both inside it, whatever gate settings the calling shell exports" "$(all \

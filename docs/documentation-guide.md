@@ -107,15 +107,46 @@ gate.
    signatures, endpoints, and behavior — matched to the doc type's Focus and the
    audience. No invented APIs; if you did not see it in the source, do not claim
    it.
-4. **Publish.** Write the markdown with the file-write tool to a temporary path
-   outside the project; a doc often names `zensu` commands, and the Kiro CLI
-   write-gate reads heredoc text as commands. Run `zensu wiki create --product
-   <product-id> --title '<title>' --content-file <markdown-file> --entity-type
-   feature --entity-id <feature-uuid> --doc-type <doc-type> --audience <audience>`
-   and delete the file afterwards. `--content-file` reads the markdown from its
-   file, so its backtick spans, `$` signs and quotes never pass through the shell.
-   Pass the title as one single-quoted argument and write every `'` inside it as
-   `'\''`. Then `zensu link docs` to update the feature's docs score. Use
+4. **Publish.** A doc often names `zensu` commands, and the Kiro CLI write-gate
+   reads the whole command line as commands, quoted text and heredoc bodies
+   included, so the markdown never goes on it. Write it to a temporary path
+   outside the project, deleted afterwards: run `mktemp -d` and keep the private
+   directory it prints, write the markdown to `doc.md` inside it with the
+   file-write tool, then publish in one shell call:
+
+   ```bash
+   d='<dir>'
+   trap 'rm -f -- "$d/doc.md"; rmdir -- "$d"' EXIT
+   zensu wiki create --product <product-id> --title '<title>' --content-file "$d/doc.md" \
+     --entity-type feature --entity-id <feature-uuid> --doc-type <doc-type> --audience <audience>
+   ```
+
+   `--content-file` reads the markdown from its file (up to 256 KiB), so its
+   backtick spans, `$` signs and quotes never pass through the shell. Pass the
+   title as one single-quoted argument and write every `'` inside it as `'\''`.
+   The title stays on the command line, so it never names a `zensu` command:
+   describe the command in words instead.
+
+   An agent with no file-write tool, such as `zensu-plm`, runs without the CLI
+   write-gate, so it writes the markdown through a heredoc in the same shell
+   call instead, whose delimiter is quoted and carries random hex. The heredoc
+   puts the doc on the command line, which the host may pass as one argument,
+   capped at 128 KiB on Linux, so such an agent keeps the doc under 100 KiB:
+
+   ```bash
+   f="$(mktemp)" || exit 1
+   trap 'rm -f "$f"' EXIT
+   cat >| "$f" <<'ZENSU_TEXT_<hex>'
+   <markdown>
+   ZENSU_TEXT_<hex>
+   zensu wiki create --product <product-id> --title '<title>' --content-file "$f" \
+     --entity-type feature --entity-id <feature-uuid> --doc-type <doc-type> --audience <audience>
+   ```
+
+   Replace `<hex>` with eight random hex digits, new for each call and the same
+   on both lines, and never write the doc with `echo` or an unquoted heredoc.
+
+   Then `zensu link docs` to update the feature's docs score. Use
    `zensu link docs` alone (no wiki page) only for docs that already live in the
    repo or at an external URL.
 
