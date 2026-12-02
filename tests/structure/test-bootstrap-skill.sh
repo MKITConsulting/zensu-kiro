@@ -93,7 +93,7 @@ check "B10 Phase 3 Step 1 fixes priorities with features update --priority and c
   "$(has "$STEP1" 'Fix incorrect priorities with `zensu features update <feature-uuid> --priority <low|medium|high|critical>` and incorrect security classifications with `zensu security classify <feature-uuid> --classification <public|internal|confidential|restricted>`')"
 
 check "B11 Phase 3 Step 1 removes untracked features with features deprecate" \
-  "$(has "$STEP1" "Remove horizontal/implementation features that shouldn't be tracked with \`zensu features deprecate <feature-uuid> --reason <reason>\`")"
+  "$(has "$STEP1" "Remove horizontal/implementation features that shouldn't be tracked with \`zensu features deprecate <feature-uuid> --reason '<reason>'\`")"
 
 positional_steps() { spans_lack "$1" '`zensu products bootstrap-step[^`]*`' '--step'; }
 
@@ -165,8 +165,9 @@ check "B20 Phase 3 Step 1 asks the user when no listed component fits a feature,
   "$(has "$STEP1" 'If no listed component fits a feature, ask the user which component to use instead of guessing')" \
   "$(before "$STEP1" "holds each component's \`id\`" 'If no listed component fits a feature')")"
 
-check "B21 the workflow passes free text and JSON as single-quoted arguments, never in double quotes, before Phase 1 runs a command, and hands the plan to --content-file as the user's plan file or a temporary one, and a decomposition JSON that names a zensu command or reaches 100 KiB to --result-file" "$(all \
-  "$(has "$WHOLE" '**Free text on the command line.** Titles, names, slugs and personas come from the plan and the user, and `--children`, `--tiers` and `--result` carry JSON built from them.')" \
+check "B21 the workflow passes free text and JSON as single-quoted arguments, never in double quotes, before Phase 1 runs a command, hands the plan to --content-file as the user's plan file or a temporary one and a decomposition JSON that names a zensu command or reaches 100 KiB to --result-file, and keeps every --title, --name, --slug, --persona, --description and --reason value and the --children and --tiers JSON free of zensu commands" "$(all \
+  "$(has "$WHOLE" 'A `--title`, `--name`, `--slug`, `--persona`, `--description` or `--reason` value, and the `--children` and `--tiers` JSON, stay on the command line, so none of them names a `zensu` command: describe the command in words instead.')" \
+  "$(has "$WHOLE" '**Free text on the command line.** Titles, names, slugs, personas, descriptions and deprecation reasons come from the plan and the user, and `--children`, `--tiers` and `--result` carry JSON built from them.')" \
   "$(has "$WHOLE" 'Pass each such value as one single-quoted argument and write every ')" \
   "$(has "$WHOLE" 'Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.')" \
   "$(has "$WHOLE" 'The plan always reaches `--content-file` as a file: the plan file the user gave, or a temporary file written as Phase 1 step 3 shows. The Kiro CLI write-gate reads the whole command line as commands, quoted text and heredoc bodies included, so Phase 2 step 4 sends a decomposition JSON that names a `zensu` command, or reaches 100 KiB, through `--result-file` instead of `--result`.')" \

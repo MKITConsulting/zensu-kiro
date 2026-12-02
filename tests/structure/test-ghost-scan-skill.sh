@@ -142,7 +142,8 @@ check "G20 draft journeys carry step titles the user approves, and a resumed sca
   "$(has "$PHASE5" 'over the repo and the applied features, and tell the user these drafts are new.')" \
   "$(has "$PHASE5" '4. Present the proposed journeys as a table (title, persona, ordered steps with their step titles → features).')")"
 
-check "G21 the workflow passes free text, JSON, the repository URL and the branch as single-quoted arguments, never in double quotes, before Phase 1 runs a command, and sends JSON that names a zensu command or reaches 100 KiB through the file-write route to a temporary path outside the project, deleted afterwards" "$(all \
+check "G21 the workflow passes free text, JSON, the repository URL and the branch as single-quoted arguments, never in double quotes, before Phase 1 runs a command, sends JSON that names a zensu command or reaches 100 KiB through the file-write route to a temporary path outside the project, deleted afterwards, and keeps every --title, --slug, --persona and --reject-reason value free of zensu commands" "$(all \
+  "$(has "$WHOLE" 'A `--title`, `--slug`, `--persona` or `--reject-reason` value stays on the command line, so it never names a `zensu` command: describe the command in words instead.')" \
   "$(has "$WHOLE" '**Free text on the command line.** Titles, slugs, personas and rejection reasons come from the scanned repository and its plan documents, and `--candidates` and `--components` carry JSON built from them; the repository URL and the branch come from the repository too.')" \
   "$(has "$WHOLE" 'Pass each such value as one single-quoted argument and write every ')" \
   "$(has "$WHOLE" 'Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.')" \
@@ -157,7 +158,7 @@ G22_MAIN="1. Run \`zensu ghost scan --product <product-id> --repo-url '<url>' --
 G22_INTRO="Inline \`--candidates\` suits JSON under 100 KiB that names no \`zensu\` command. Such JSON may instead go through a temporary file with \`--candidates-file\`, which spares the \`'\\''\` escaping: write the file in the same shell call, through a heredoc whose delimiter is quoted and carries random hex, and remove it on exit:"
 G22_HEREDOC="cat >| \"\$f\" <<'ZENSU_TEXT_<hex>'"
 G22_CALL="zensu ghost scan --product <product-id> --repo-url '<url>' --branch '<branch>' \\"
-G22_ROUTE='Both ways put the JSON on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So JSON that names a `zensu` command, or reaches 100 KiB, takes the file-write route: run `mktemp -d` and keep the private directory it prints, write the JSON to `candidates.json` inside it with the file-write tool, then run in one shell call:'
+G22_ROUTE='Inline `--candidates` and the quoted heredoc above both put the JSON on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So JSON that names a `zensu` command, or reaches 100 KiB, takes the file-write route: run `mktemp -d` and keep the private directory it prints, write the JSON to `candidates.json` inside it with the file-write tool, then run in one shell call:'
 G22_TRAP="trap 'rm -f -- \"\$d/candidates.json\"; rmdir -- \"\$d\"' EXIT"
 check "G22 Phase 3 step 1 quotes the repository URL and the branch, keeps inline or heredoc JSON under 100 KiB and free of zensu commands, and sends any other JSON through a file the file-write tool writes in a private mktemp -d directory that one shell call removes on exit" "$(all \
   "$(has "$PHASE3" "$G22_MAIN")" \
@@ -169,6 +170,7 @@ check "G22 Phase 3 step 1 quotes the repository URL and the branch, keeps inline
   "$(has "$PHASE3" 'Replace `<hex>` with eight random hex digits, new for each call and the same on both lines.')" \
   "$(has "$PHASE3" 'Never write the JSON with `echo` or an unquoted heredoc.')" \
   "$(has "$PHASE3" "$G22_ROUTE")" \
+  "$(lacks "$WHOLE" 'Both ways put the JSON on the command line')" \
   "$(has "$G26_RECIPE" "d='<dir>'")" \
   "$(has "$G26_RECIPE" "$G22_TRAP")" \
   "$(has "$G26_RECIPE" '  --candidates-file "$d/candidates.json"')" \

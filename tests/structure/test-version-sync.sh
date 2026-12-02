@@ -18,10 +18,11 @@ PV="$(awk '/^---$/{c++; next} c==1 && /^  version:/{sub(/^  version:[[:space:]]*
 NL='
 '
 floor_ok() {
-  local flat later paren
+  local flat name later paren
   flat="$(printf '%s' "$1" | tr -s '[:space:]' ' ')"
-  later="$(printf '%s' "$flat" | grep -oE 'Zensu CLI [0-9][0-9.]* or later' | sed -E 's/^Zensu CLI ([0-9.]*) or later$/\1/')"
-  paren="$(printf '%s' "$flat" | grep -oE '([Zz]ensu CLI|zensu\.dev\)) \(≥ [0-9][0-9.]*\)' | sed -E 's/.*\(≥ ([0-9.]*)\)$/\1/')"
+  name='\[?`?[Zz]ensu(`? CLI|-cli`?)(]\([^)]*\))?'
+  later="$(printf '%s' "$flat" | grep -oE "$name [0-9][0-9.]* or later" | sed -E 's/.* ([0-9][0-9.]*) or later$/\1/')"
+  paren="$(printf '%s' "$flat" | grep -oE "$name \(≥ [0-9][0-9.]*\)" | sed -E 's/.*\(≥ ([0-9.]*)\)$/\1/')"
   [ -n "$2" ] && [ -n "$later" ] && [ -n "$paren" ] \
     && ! printf '%s\n%s\n' "$later" "$paren" | grep -vxF -- "$2" | grep -q .
 }
@@ -37,13 +38,24 @@ if [ -f "$ROOT/README.md" ]; then
   floor_ok "$FLOOR_LINE${NL}and capture requires Zensu CLI $MIN${NL}or later" "$MIN" \
     && floor_ok "$FLOOR_LINE and the [zensu CLI](https://zensu.dev)${NL}(≥${NL}$MIN)" "$MIN" \
     && floor_ok "$FLOOR_LINE and Zensu CLI (≥ $MIN), next to Kiro CLI (≥ 2.6.0)" "$MIN" \
+    && floor_ok "$FLOOR_LINE and the zensu CLI $MIN${NL}or later" "$MIN" \
+    && floor_ok "$FLOOR_LINE and zensu-cli $MIN or later, zensu-cli (≥ $MIN)" "$MIN" \
+    && floor_ok "$FLOOR_LINE and the [\`zensu\` CLI](https://zensu.dev) $MIN${NL}or later" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and the \`zensu\` CLI (≥ $DRIFT)" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and the [\`zensu\` CLI](https://zensu.dev/) (≥ $DRIFT)" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and \`zensu-cli\` $DRIFT or later" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and [zensu-cli](https://zensu.dev) $DRIFT or later" "$MIN" \
     && ! floor_ok "$FLOOR_LINE${NL}and capture requires Zensu CLI $DRIFT${NL}or later" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and the zensu CLI $DRIFT${NL}or later" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and zensu-cli $DRIFT or later" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and the [\`zensu\` CLI](https://zensu.dev) $DRIFT${NL}or later" "$MIN" \
+    && ! floor_ok "$FLOOR_LINE and zensu-cli (≥ $DRIFT)" "$MIN" \
     && ! floor_ok "$FLOOR_LINE and the [zensu CLI](https://zensu.dev)${NL}(≥ $DRIFT)" "$MIN" \
     && ! floor_ok "$FLOOR_LINE and Zensu CLI (≥ $DRIFT)" "$MIN" \
     && ! floor_ok "**Zensu CLI $MIN or later**" "$MIN" \
     && ! floor_ok "the [zensu CLI](https://zensu.dev) (≥ $MIN)" "$MIN" \
-    && ok "the floor check passes zensu floors wrapped across lines and ignores another tool's (≥ x.y.z), and fails a drifted wrapped floor, a drifted zensu (≥ x.y.z) or a missing form" \
-    || bad "the floor check misses a floor wrapped across lines, counts another tool's floor, or misses a drifted floor or a missing form"
+    && ok "the floor check passes zensu floors wrapped across lines in every spelling of the CLI name and ignores another tool's (≥ x.y.z), and fails a drifted floor in any of those spellings, a drifted zensu (≥ x.y.z) or a missing form" \
+    || bad "the floor check misses a floor wrapped across lines or in another spelling of the CLI name, counts another tool's floor, or misses a drifted floor or a missing form"
 else
   bad "README.md missing"
 fi
