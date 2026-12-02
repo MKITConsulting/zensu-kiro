@@ -83,7 +83,7 @@ check "G12 Phase 5 names the required --title of zensu journeys create and its -
   "$(has "$PHASE5" '`zensu journeys create --product <product-id>` per approved journey (`--title` required, `--slug`, `--type` ∈ critical|happy_path|edge_case|error_path|onboarding, `--priority` ∈ critical|high|medium|low, `--persona` free text).')"
 
 check "G13 Phase 6 creates planned features with the required --product, --component and --title and reads the component UUIDs from journeys suggest" "$(all \
-  "$(has "$PHASE6" "run \`zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned\` (the \`components\` array of \`zensu journeys suggest --product <product-id> --json\` holds each component's \`id\`)")" \
+  "$(has "$PHASE6" "run \`zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned\` (the \`components\` array of \`zensu journeys suggest --product <product-id> --json\` holds each component's \`id\`)")" \
   "$(has "$CLI_TABLE" '| `zensu journeys suggest` | 5, 6 | Product context for journey suggestions; component UUIDs for `features create` |')")"
 
 G14_LIST_OK="Run \`$LIST_CMD\` once."
@@ -275,6 +275,11 @@ check "G27 inside the skill's workflow window the Kiro CLI write-gate denies inl
   "$([ "$ROUTE_BEFORE" = 2 ] && echo PASS || echo FAIL)" \
   "$([ "$ROUTE_INSIDE" = 0 ] && echo PASS || echo FAIL)" \
   "$([ "$ROUTE_AFTER" = 2 ] && echo PASS || echo FAIL)")"
+
+SKILL_TEXT="$(cat "$SKILL_MD")"
+G28_OFF="$(free_text_offenders "$SKILL_TEXT" | sed 's/.*/ [&]/' | tr -d '\n')"
+check "G28 every zensu code span and fenced block passes the placeholder after a free-text flag (--title, --name, --slug, --persona, --description, --query, --reason, --reject-reason, --repo-url, --branch, --children, --tiers, --result, --candidates, --components) as one single-quoted argument, never bare or in double quotes${G28_OFF:+ (unquoted:$G28_OFF)}" \
+  "$(quoted_free_text "$SKILL_TEXT")"
 
 echo "----"
 echo "test-ghost-scan-skill: $PASS PASS / $FAIL FAIL"

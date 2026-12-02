@@ -38,8 +38,8 @@ Execute these phases in order. Present results to the user after each phase and 
 ### Phase 1: Product & Vision Setup
 
 1. Ask the user for their product name, slug, type (public|internal|hybrid), a vision title (offer the plan document's first heading), and the vision/plan document: the path of its file, or its text
-2. Run `zensu products create --name <name> --slug <slug> --type <public|internal|hybrid>`
-3. Run `zensu products vision-create --product <product-id> --title <vision-title> --content-file <plan-file> --source import`. `--title` is required. `--source` accepts only `studio`, `import` or `claude-code`, and the server rejects any other value with HTTP 400; a plan document brought in from outside is an `import`. `--content-file` reads the plan document from its file (up to 256 KiB), so its text never passes through the shell: pass the path of a plan file the user gave. Write a plan the user pasted to a temporary file in the same shell call, through a heredoc whose delimiter is quoted and carries random hex, and remove the file on exit:
+2. Run `zensu products create --name '<name>' --slug '<slug>' --type <public|internal|hybrid>`
+3. Run `zensu products vision-create --product <product-id> --title '<vision-title>' --content-file <plan-file> --source import`. `--title` is required. `--source` accepts only `studio`, `import` or `claude-code`, and the server rejects any other value with HTTP 400; a plan document brought in from outside is an `import`. `--content-file` reads the plan document from its file (up to 256 KiB), so its text never passes through the shell: pass the path of a plan file the user gave. Write a plan the user pasted to a temporary file in the same shell call, through a heredoc whose delimiter is quoted and carries random hex, and remove the file on exit:
 
    ```bash
    f="$(mktemp)" || exit 1
@@ -91,8 +91,8 @@ Execute each step below, presenting results to the user after each.
 **Step 1: Review & Refine Features**
 - Review the bootstrapped features with the user (`zensu features list --product <product-id> --json`). `zensu products bootstrap-apply` returns counts, not feature IDs, so this list is the source of every `<feature-uuid>` in Phase 3: each entry's `id` is the feature's UUID. Read it again after any change that adds, splits or removes features, before the next feature-scoped command, and skip entries whose `deprecated_at` is set. When the user names a feature by its `KEY-N` id or its slug, match `number` for a `KEY-N` id whose `KEY` is the product's `feature_key` (`zensu products get <product-id> --json`), or `slug` for a slug, and take that entry's `id`. If the `KEY` is another product's, or no entry or more than one matches, ask the user instead of guessing. A feature-scoped command fails with HTTP 400 `invalid feature id` when it gets a `KEY-N` id or a slug instead of the UUID.
 - Remove horizontal/implementation features that shouldn't be tracked with `zensu features deprecate <feature-uuid> --reason '<reason>'`
-- Split XL-effort features using `zensu subfeatures add <feature-uuid> --title <title>` or `zensu features split <feature-uuid> --children '<json>'` (`--children` is a JSON array of `{"title", "slug"}` objects, one per child feature)
-- Add missing features with `zensu features create --product <product-id> --component <component-uuid> --title <title>`: the `components` array of `zensu journeys suggest --product <product-id> --json` holds each component's `id`, and the command takes no priority, so set it afterwards with `zensu features update <feature-uuid> --priority <low|medium|high|critical>`. If no listed component fits a feature, ask the user which component to use instead of guessing
+- Split XL-effort features using `zensu subfeatures add <feature-uuid> --title '<title>'` or `zensu features split <feature-uuid> --children '<json>'` (`--children` is a JSON array of `{"title", "slug"}` objects, one per child feature)
+- Add missing features with `zensu features create --product <product-id> --component <component-uuid> --title '<title>'`: the `components` array of `zensu journeys suggest --product <product-id> --json` holds each component's `id`, and the command takes no priority, so set it afterwards with `zensu features update <feature-uuid> --priority <low|medium|high|critical>`. If no listed component fits a feature, ask the user which component to use instead of guessing
 - Fix incorrect priorities with `zensu features update <feature-uuid> --priority <low|medium|high|critical>` and incorrect security classifications with `zensu security classify <feature-uuid> --classification <public|internal|confidential|restricted>`
 - After completion: run `zensu products bootstrap-step <vision-id> 1` (the step is a positional argument, not a `--step` flag)
 
@@ -122,7 +122,7 @@ Execute each step below, presenting results to the user after each.
 - Ask the user: "Does this product use pricing tiers (e.g. Free/Pro/Enterprise)?"
 - If yes:
   1. Ask which tiers they need
-  2. Run `zensu tiers create --product <product-id> --name <name> --slug <slug> --tier-order <n>` for each tier (`--tier-order` ascending, 1 = the lowest tier: 1, 2, 3...)
+  2. Run `zensu tiers create --product <product-id> --name '<name>' --slug '<slug>' --tier-order <n>` for each tier (`--tier-order` ascending, 1 = the lowest tier: 1, 2, 3...)
   3. Run `zensu tiers set-feature <feature-uuid> --tiers '<json>'` for each feature. `--tiers` is a JSON array that replaces the feature's tier assignments: one `{"tierId": "<tier-uuid>", "gatingType": "hard|soft|preview"}` entry per tier, with an optional `tierLimits` object, where each `<tier-uuid>` is a `data` entry's `id` in `zensu tiers list --product <product-id> --json`:
      - Critical features: available in all tiers (hard gating)
      - High priority: Pro and above

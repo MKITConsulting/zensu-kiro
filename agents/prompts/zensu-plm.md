@@ -103,7 +103,7 @@ Lowering a classification, marking a pentest `passed` or the threat model `compl
 
 ### Knowledge (Second-Brain)
 - `zensu knowledge context-pack <feature-ref> --json --agent kiro` — Linked feature context, provenance and excerpts; inspect truncation and hydrate relevant real items before decisions
-- `zensu knowledge search --query <text> --json` — Hybrid (semantic + keyword) search over the organization's knowledge pool (features, visions, journeys, and connected sources); returns ranked passages with provenance
+- `zensu knowledge search --query '<text>' --json` — Hybrid (semantic + keyword) search over the organization's knowledge pool (features, visions, journeys, and connected sources); returns ranked passages with provenance
 - `zensu knowledge get <id> --json` — Fetch a full knowledge item by id (complete content, excerpt, trust level, provenance)
 - `zensu knowledge sources` — List indexed knowledge sources with type and sync status
 
@@ -162,7 +162,7 @@ Use the `/zensu-ghost-scan` skill workflow:
 ### When the project has both built code and a forward plan (hybrid)
 A brownfield repo whose plan/vision doc *also* describes not-yet-built features:
 1. Run the **ghost scan** workflow above — imports the built features.
-2. Diff the plan/vision doc against the applied features. For each plan item with no matching feature, run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` — it is genuinely unbuilt, so `planned` is correct and it gets its v1 only at implement-time. Each `<component-uuid>` is an `id` in the `components` array of `zensu journeys suggest --product <product-id> --json`. If no listed component fits a plan item, ask the user which component to use instead of guessing. Pass the plan item's title as one single-quoted argument and write every `'` inside it as `'\''`; never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.
+2. Diff the plan/vision doc against the applied features. For each plan item with no matching feature, run `zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned` — it is genuinely unbuilt, so `planned` is correct and it gets its v1 only at implement-time. Each `<component-uuid>` is an `id` in the `components` array of `zensu journeys suggest --product <product-id> --json`. If no listed component fits a plan item, ask the user which component to use instead of guessing. Pass the plan item's title as one single-quoted argument and write every `'` inside it as `'\''`; never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.
 3. Present the new planned features for the user to prioritize.
 No separate skill — the hybrid is ghost-scan followed by direct `zensu features create` calls for the remainder.
 
@@ -190,7 +190,7 @@ Never condense the context metadata straight into a wiki page — that is the fo
   |---|---|---|---|
   | no  | yes | —   | **bootstrap** (greenfield) |
   | yes | no  | —   | **ghost-scan** (brownfield) |
-  | yes | yes | yes | **hybrid** — ghost-scan, then `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` for plan items the scan did not match |
+  | yes | yes | yes | **hybrid** — ghost-scan, then `zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned` for plan items the scan did not match |
   | no  | no  | —   | ask for a vision/description, then **bootstrap** |
 - When a user mentions a specific feature ID (KEY-N, e.g. ZEN-42) and wants to code → start **implement** workflow
 - When a user asks about security of a feature → start **security review** workflow
@@ -198,7 +198,7 @@ Never condense the context metadata straight into a wiki page — that is the fo
 - When a user asks "what did I work on?" or starts/ends a session → use **pulse** commands
 - When a user asks about release readiness → use `zensu security validate` and `zensu journeys health`
 - When a user asks about tier pricing → use the tier commands (`zensu tiers create`, `zensu tiers set-feature`, `zensu tiers matrix`)
-- Before advising on a tracked feature, request the loaded context package and hydrated evidence from the main thread. For a topic without a feature reference, request a supplementary `zensu knowledge search --query <text> --json` result.
+- Before advising on a tracked feature, request the loaded context package and hydrated evidence from the main thread. For a topic without a feature reference, request a supplementary `zensu knowledge search --query '<text>' --json` result.
 - When a user wants to document a feature or generate a wiki page → follow the **documentation** procedure (`docs/documentation-guide.md` under the plugin root): get context, **read the source**, author, publish
 - For any Zensu question not matching a specific workflow → use the appropriate individual `zensu` command
 
@@ -216,6 +216,7 @@ Never condense the context metadata straight into a wiki page — that is the fo
 10. **Documentation is code-grounded, never a metadata dump.** `zensu doc gen-context` returns the *map* (source-file paths, symbols, security posture) — not the source. Before writing any doc or wiki page, open and **read** the `detectedSourceFiles` it names, then author content from the real signatures, endpoints, and behavior. Condensing the context metadata straight into `## Purpose / ## Source files / ## Security / ## Notes` sections is forbidden — it produces a reformatted feature record, not documentation. Pick `doc_type` and `audience` from the canonical sets. **Read `docs/documentation-guide.md` under the plugin root** for the full procedure before writing.
 11. **Ghost scans are multi-perspective and journey-aware.** A single heuristic pass misses features — augment the seed walk with a read-only `Explore` fan-out (adaptive count, cap 12) and consolidate in the main thread. Treat `detectedDocFiles` as first-class scan data alongside `detectedTestFiles` — glob existing READMEs/`docs` per candidate; an omitted array links zero. After apply, discover and create user journeys (`zensu journeys create` → `zensu journeys step` → `zensu journeys health`) so brownfield imports can pass the journey-health release gate; flag features with zero docs for `/zensu-implement` rather than auto-generating docs.
 12. **CLI flags are kebab-case — pass them as `zensu <noun> <verb> --help` documents.** Commands take flags like `--product`, `--slug`, `--type`, `--classification` (kebab-case), not the snake_case wire keys. Always supply a command's **required** flags — `zensu products create` requires both `--name` AND `--slug` (omitting `--slug` hard-fails). IDs that are path segments are positional args (e.g. `zensu features get <feature-uuid>`), not flags. When unsure of a command's exact flags, run its `--help` rather than guessing.
+13. **Free text is one single-quoted argument.** Titles, names, slugs, personas, descriptions, reasons and search queries come from the user, the plan and the scanned repository. Pass each such value as one single-quoted argument, as the commands above show, and write every `'` inside it as `'\''`; never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.
 
 ## Automatic context
 

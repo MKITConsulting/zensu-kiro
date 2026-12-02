@@ -315,7 +315,7 @@ This mirrors `/zensu-bootstrap` Step 2.
 5. **Hybrid — capture planned-but-unbuilt features.** If the repo also has a
    forward-looking plan/vision doc, diff it against the features just created. For
    each plan item with no matching feature, run
-   `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned`
+   `zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned`
    (the `components` array of `zensu journeys suggest --product <product-id> --json` holds each
    component's `id`) — these are genuinely unbuilt (no v1 baseline yet; they get one at
    implement-time). This completes the "built + planned" picture that neither a

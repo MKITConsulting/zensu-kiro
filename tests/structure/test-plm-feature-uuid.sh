@@ -117,11 +117,11 @@ check "P12 the products create line of both prompts lists the --type values the 
   "$(lacks "$IDE_WHOLE" 'public_product')")"
 
 CREATE_LINE="- \`zensu features create\` — Create a new feature (\`--product\`, \`--component\` and \`--title\` **required**, optional \`--slug\` and \`--status\`). \`--component\` takes a component **UUID**: an \`id\` in the \`components\` array of \`zensu journeys suggest --product <id> --json\`."
-HYBRID_CREATE='run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` — it is genuinely unbuilt'
+HYBRID_CREATE="run \`zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned\` — it is genuinely unbuilt"
 HYBRID_SOURCE="Each \`<component-uuid>\` is an \`id\` in the \`components\` array of \`zensu journeys suggest --product <product-id> --json\`. If no listed component fits a plan item, ask the user which component to use instead of guessing."
-TRIAGE_ROW='**hybrid** — ghost-scan, then `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned` for plan items the scan did not match'
+TRIAGE_ROW="**hybrid** — ghost-scan, then \`zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned\` for plan items the scan did not match"
 RULE8_APPLY='run `zensu ghost apply <scan-id> --product <product-id> --enrich-existing`'
-create_flags() { spans_have "$1" '`zensu features create [^`]*`' '--product <product-id>' '--component <component-uuid>' '--title <title>'; }
+create_flags() { spans_have "$1" '`zensu features create [^`]*`' '--product <product-id>' '--component <component-uuid>' "--title '<title>'"; }
 ghost_flags() { spans_have "$1" '`zensu ghost (candidates|batch|apply) [^`]*`' '--product <'; }
 check "P13 both prompts run features create with the required --product, --component and --title, name the component UUID source, ask when no component fits, and run every ghost candidates, batch and apply call with --product" "$(all \
   "$(has "$CLI_WHOLE" "$CREATE_LINE")" \
@@ -139,10 +139,11 @@ check "P13 both prompts run features create with the required --product, --compo
   "$(ghost_flags "$CLI_WHOLE")" \
   "$(ghost_flags "$IDE_WHOLE")")"
 
-check "P14 the create and ghost span checks pass complete commands and fail a create without its required flags, a ghost apply without --product, or text without the command" "$(all \
-  "$(create_flags 'Run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned`.')" \
+check "P14 the create and ghost span checks pass complete commands and fail a create without its required flags or with a bare title, a ghost apply without --product, or text without the command" "$(all \
+  "$(create_flags "Run \`zensu features create --product <product-id> --component <component-uuid> --title '<title>' --status planned\`.")" \
   "$([ "$(create_flags 'Run `zensu features create --status planned`.')" = FAIL ] && echo PASS || echo FAIL)" \
-  "$([ "$(create_flags 'Run `zensu features create --product <product-id> --title <title>`.')" = FAIL ] && echo PASS || echo FAIL)" \
+  "$([ "$(create_flags "Run \`zensu features create --product <product-id> --title '<title>'\`.")" = FAIL ] && echo PASS || echo FAIL)" \
+  "$([ "$(create_flags 'Run `zensu features create --product <product-id> --component <component-uuid> --title <title> --status planned`.')" = FAIL ] && echo PASS || echo FAIL)" \
   "$([ "$(create_flags "Run \`$FEATURES_CMD\`.")" = FAIL ] && echo PASS || echo FAIL)" \
   "$(ghost_flags 'Run `zensu ghost apply <scan-id> --product <id> --enrich-existing`.')" \
   "$([ "$(ghost_flags 'Run `zensu ghost apply --enrich-existing`.')" = FAIL ] && echo PASS || echo FAIL)")"
@@ -171,6 +172,16 @@ check "P16 both prompts name the candidate UUID source on ghost approve, reject 
   "$(both "$P16_BATCH")" \
   "$(both "Pass the plan item's title as one single-quoted argument and write every ")" \
   "$(both 'never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`.')")"
+
+CLI_TEXT="$(cat "$PLM_CLI")"
+IDE_TEXT="$(cat "$PLM_IDE")"
+P17_OFF="$({ free_text_offenders "$CLI_TEXT"; free_text_offenders "$IDE_TEXT"; } | sed 's/.*/ [&]/' | tr -d '\n')"
+check "P17 every zensu code span and fenced block of both prompts passes the placeholder after a free-text flag as one single-quoted argument, never bare or in double quotes${P17_OFF:+ (unquoted:$P17_OFF)}" "$(all \
+  "$(quoted_free_text "$CLI_TEXT")" \
+  "$(quoted_free_text "$IDE_TEXT")")"
+
+P18_RULE="13. **Free text is one single-quoted argument.** Titles, names, slugs, personas, descriptions, reasons and search queries come from the user, the plan and the scanned repository. Pass each such value as one single-quoted argument, as the commands above show, and write every \`'\` inside it as \`'\\''\`; never put it in double quotes, where the shell runs every backtick span and \`\$(…)\` and expands every \`\$NAME\`."
+check "P18 both prompts state as Important Rule 13 that every free-text value, a search query included, is one single-quoted argument with every ' written as '\\'' and never double-quoted" "$(both "$P18_RULE")"
 
 echo "----"
 echo "test-plm-feature-uuid: $PASS PASS / $FAIL FAIL"

@@ -50,3 +50,14 @@ uuid_args() {
   found="$(printf '%s\n' "$1" | grep -oE -- "$2")"
   [ -n "$found" ] && [ -z "$(uuid_offenders "$1" "$2")" ] && echo PASS || echo FAIL
 }
+
+FREE_TEXT_FLAG_RE='--(title|name|slug|persona|description|query|reason|reject-reason|repo-url|branch|children|tiers|result|candidates|components)'
+CODE_SPAN_RE='`(([A-Za-z_][A-Za-z0-9_]*=[^ `]*|command|builtin|exec|env|sudo|nohup|nice|time) )*zensu [^`]*`'
+zensu_code() {
+  printf '%s\n' "$1" | awk '{l = $0; sub(/^[ \t]+/, "", l)} l ~ /^```/ {if (f) print b; f = !f; b = ""; next} f {b = b " " l} END {if (f) print b}'
+  printf '%s\n' "$1" | awk '{l = $0; sub(/^[ \t]+/, "", l)} l ~ /^```/ {f = !f; next} !f' | tr -s '[:space:]' ' ' | grep -oE -- "$CODE_SPAN_RE"
+}
+free_text_offenders() { zensu_code "$1" | grep -oE -- "${FREE_TEXT_FLAG_RE}[ =]+\"?<[^>]*>\"?"; }
+quoted_free_text() {
+  zensu_code "$1" | grep -qE -- "${FREE_TEXT_FLAG_RE}[ =]+'<" && [ -z "$(free_text_offenders "$1")" ] && echo PASS || echo FAIL
+}

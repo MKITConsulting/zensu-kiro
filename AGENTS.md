@@ -158,7 +158,13 @@ plugin.
   `--tiers`) stay on the command line, so none of them names a `zensu`
   command: the skill or guide describes such a command in words instead (M5
   of `test-implement-skill.sh`, G8 of `test-doc-generation-guidance.sh`, B21
-  and G21). An agent with no file-write tool, such as
+  and G21). The bootstrap and ghost-scan command examples and the zensu-plm
+  prompts single-quote the placeholder of every such value, of every search
+  query, and of every inline JSON, repository URL and branch; upstream leaves
+  several of them bare or in double quotes (B28, G28 and P17 of
+  `test-plm-feature-uuid.sh`), and the zensu-plm prompts state once how to
+  write a `'` inside such a value (Important Rule 13, P18).
+  An agent with no file-write tool, such as
   `zensu-plm`, runs without the CLI write-gate and keeps the quoted heredoc for
   a doc under 100 KiB (G9 of `test-doc-generation-guidance.sh`). The
   security-review skill keeps the heredoc and words such an operation instead
