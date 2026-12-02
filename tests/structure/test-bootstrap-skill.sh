@@ -105,7 +105,7 @@ check "B12 every bootstrap-step call passes the step number positionally, never 
   "$(has "$STEP4" '- After completion: run `zensu products bootstrap-step <vision-id> 4` (or `5` if skipping)')" \
   "$(has "$STEP5" '- After completion: run `zensu products bootstrap-step <vision-id> 5`')")"
 
-B13_STORE='3. Run `zensu products vision-create --product <product-id> --title <vision-title> --content-file <plan-file> --source import`. `--title` is required. `--source` accepts only `studio`, `import` or `claude-code`, and the server rejects any other value with HTTP 400; a plan document brought in from outside is an `import`. `--content-file` reads the plan document from its file (up to 256 KiB), so its text never passes through the shell: pass the path of a plan file the user gave.'
+B13_STORE="3. Run \`zensu products vision-create --product <product-id> --title '<vision-title>' --content-file <plan-file> --source import\`. \`--title\` is required. \`--source\` accepts only \`studio\`, \`import\` or \`claude-code\`, and the server rejects any other value with HTTP 400; a plan document brought in from outside is an \`import\`. \`--content-file\` reads the plan document from its file (up to 256 KiB), so its text never passes through the shell: pass the path of a plan file the user gave."
 B13_HEREDOC="cat >| \"\$f\" <<'ZENSU_TEXT_<hex>'"
 inline_content_free() { printf '%s' "$1" | grep -qE -- '--content[ =]' && echo FAIL || echo PASS; }
 B13_ROUTE='The heredoc puts the plan on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So a pasted plan that names a `zensu` command, or reaches 100 KiB, takes the file-write route to a temporary path outside the project, deleted afterwards: run `mktemp -d` and keep the private directory it prints, write the plan to `plan.md` inside it with the file-write tool, then run in one shell call:'
@@ -131,18 +131,18 @@ check "B13 Phase 1 stores the vision from a file with the required --title and -
 
 check "B14 Phase 1 asks for a product type the CLI documents (public|internal|hybrid) and for the vision title --title requires" "$(all \
   "$(has "$PHASE1" "1. Ask the user for their product name, slug, type (public|internal|hybrid), a vision title (offer the plan document's first heading), and the vision/plan document: the path of its file, or its text")" \
-  "$(has "$PHASE1" '2. Run `zensu products create --name <name> --slug <slug> --type <public|internal|hybrid>`')" \
+  "$(has "$PHASE1" "2. Run \`zensu products create --name '<name>' --slug '<slug>' --type <public|internal|hybrid>\`")" \
   "$(lacks "$WHOLE" 'public_product')" \
   "$(lacks "$WHOLE" 'internal_product')")"
 
-B15_SPLIT="Split XL-effort features using \`zensu subfeatures add <feature-uuid> --title <title>\` or \`zensu features split <feature-uuid> --children '<json>'\` (\`--children\` is a JSON array of \`{\"title\", \"slug\"}\` objects, one per child feature)"
+B15_SPLIT="Split XL-effort features using \`zensu subfeatures add <feature-uuid> --title '<title>'\` or \`zensu features split <feature-uuid> --children '<json>'\` (\`--children\` is a JSON array of \`{\"title\", \"slug\"}\` objects, one per child feature)"
 check "B15 Phase 3 Step 1 names the required flags of subfeatures add, features split and features create" "$(all \
   "$(has "$STEP1" "$B15_SPLIT")" \
-  "$(has "$STEP1" "Add missing features with \`zensu features create --product <product-id> --component <component-uuid> --title <title>\`: the \`components\` array of \`zensu journeys suggest --product <product-id> --json\` holds each component's \`id\`, and the command takes no priority, so set it afterwards with \`zensu features update <feature-uuid> --priority <low|medium|high|critical>\`")")"
+  "$(has "$STEP1" "Add missing features with \`zensu features create --product <product-id> --component <component-uuid> --title '<title>'\`: the \`components\` array of \`zensu journeys suggest --product <product-id> --json\` holds each component's \`id\`, and the command takes no priority, so set it afterwards with \`zensu features update <feature-uuid> --priority <low|medium|high|critical>\`")")"
 
 B16_TIERS="3. Run \`zensu tiers set-feature <feature-uuid> --tiers '<json>'\` for each feature. \`--tiers\` is a JSON array that replaces the feature's tier assignments: one \`{\"tierId\": \"<tier-uuid>\", \"gatingType\": \"hard|soft|preview\"}\` entry per tier, with an optional \`tierLimits\` object, where each \`<tier-uuid>\` is a \`data\` entry's \`id\` in \`zensu tiers list --product <product-id> --json\`:"
 check "B16 Phase 3 Step 4 names the required flags of tiers create and tiers set-feature and reads the tier UUIDs from tiers list" "$(all \
-  "$(has "$STEP4" '2. Run `zensu tiers create --product <product-id> --name <name> --slug <slug> --tier-order <n>` for each tier (`--tier-order` ascending, 1 = the lowest tier: 1, 2, 3...)')" \
+  "$(has "$STEP4" "2. Run \`zensu tiers create --product <product-id> --name '<name>' --slug '<slug>' --tier-order <n>\` for each tier (\`--tier-order\` ascending, 1 = the lowest tier: 1, 2, 3...)")" \
   "$(has "$STEP4" "$B16_TIERS")" \
   "$(before "$STEP4" 'zensu tiers create --product <product-id>' 'zensu tiers set-feature <feature-uuid>')")"
 
@@ -307,6 +307,36 @@ check "B27 inside the skill's workflow window the Kiro CLI write-gate denies a h
   "$([ "$ROUTES_BEFORE" = 22 ] && echo PASS || echo FAIL)" \
   "$([ "$ROUTES_INSIDE" = 00 ] && echo PASS || echo FAIL)" \
   "$([ "$ROUTES_AFTER" = 22 ] && echo PASS || echo FAIL)")"
+
+SKILL_TEXT="$(cat "$SKILL_MD")"
+B28_OFF="$(free_text_offenders "$SKILL_TEXT" | sed 's/.*/ [&]/' | tr -d '\n')"
+check "B28 every zensu code span and fenced block passes the placeholder after a free-text flag (--title, --name, --slug, --persona, --description, --query, --reason, --reject-reason, --repo-url, --branch, --children, --tiers, --result, --candidates, --components) as one single-quoted argument, never bare or in double quotes${B28_OFF:+ (unquoted:$B28_OFF)}" \
+  "$(quoted_free_text "$SKILL_TEXT")"
+
+B29_GOOD="Run \`zensu tiers create --product <product-id> --name '<name>' --slug '<slug>' --tier-order <n>\` and \`env zensu noun verb --repo-url '<url>' --candidates-file <path>\`; a \`--title\`, \`--persona\` or \`--reason\` value stays on the command line."
+B29_FENCE="$NL\`\`\`bash${NL}zensu products vision-create --product <product-id> --title <vision-title> \\$NL  --content-file \"\$f\" --source import$NL\`\`\`"
+B29_TICK="$NL\`\`\`bash$NL# the \`title\` comes from the plan${NL}zensu products vision-create --product <product-id> --title <vision-title>$NL\`\`\`"
+B29_INFO="$NL\`\`\`shell-session$NL\$ zensu noun verb --name <name>$NL\`\`\`"
+B29_PAIR="$NL\`\`\`bash$NL# the \`title\` comes from the plan${NL}zensu products vision-create --product <product-id> --title '<vision-title>'$NL\`\`\`${NL}Then store the plan.$NL\`\`\`bash${NL}zensu products vision-create --product <product-id> --title <vision-title>$NL\`\`\`"
+B29_OPEN="$NL\`\`\`bash${NL}zensu noun verb --title <title>"
+b29_fails() { [ "$(quoted_free_text "$B29_GOOD $1")" = FAIL ] && echo PASS || echo FAIL; }
+B29_MISSED=""
+for flag in title name slug persona description query reason reject-reason repo-url branch children tiers result candidates components; do
+  [ "$(b29_fails "Then run \`zensu noun verb --$flag <value>\`.")" = PASS ] || B29_MISSED="$B29_MISSED [--$flag]"
+done
+check "B29 the free-text check passes single-quoted placeholders beside bare placeholders of other flags, a -file flag and flag names in prose, and fails a bare placeholder after each free-text flag, an =-joined or double-quoted one, one behind an env prefix or a wrapper, one in a fenced block with a backtick in its body or another info string, one in a fence after such a block, one in a fence that never closes, or text without a single-quoted free-text placeholder${B29_MISSED:+ (missed:$B29_MISSED)}" "$(all \
+  "$(quoted_free_text "$B29_GOOD")" \
+  "$([ -z "$B29_MISSED" ] && echo PASS || echo FAIL)" \
+  "$(b29_fails 'Then run `zensu noun verb --name=<name>`.')" \
+  "$(b29_fails 'Then run `zensu noun verb --slug "<slug>"`.')" \
+  "$(b29_fails 'Then run `ZENSU_API_URL=<url> zensu noun verb --title <value>`.')" \
+  "$(b29_fails 'Then run `env zensu noun verb --title <value>`.')" \
+  "$(b29_fails "$B29_FENCE")" \
+  "$(b29_fails "$B29_TICK")" \
+  "$(b29_fails "$B29_INFO")" \
+  "$(b29_fails "$B29_PAIR")" \
+  "$(b29_fails "$B29_OPEN")" \
+  "$([ "$(quoted_free_text "Run \`$LIST_CMD\`.")" = FAIL ] && echo PASS || echo FAIL)")"
 
 echo "----"
 echo "test-bootstrap-skill: $PASS PASS / $FAIL FAIL"
