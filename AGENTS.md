@@ -58,7 +58,7 @@ plugin.
     `hooks/lib/zensu-cli-map.sh`, and classifies through the same SoT
     (`hooks/lib/zensu-mcp-tools.sh`) — reads and unknown subcommands pass,
     main-thread mutations are denied unless a skill workflow is active (pinned by
-    `test-mcp-gate-kiro-names.sh`).
+    `test-bash-zensu-gate.sh`).
   - `session-start-capture-sid.sh` — synthesizes a session id when the payload
     carries none and persists `session-id-current.txt` (pinned by
     `test-session-resolution.sh`).

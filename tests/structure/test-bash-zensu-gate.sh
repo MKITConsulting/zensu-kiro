@@ -15,7 +15,7 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export TDD_STATE_DIR="$TMP/state"
-unset CLAUDE_PROJECT_DIR 2>/dev/null || true
+unset CLAUDE_PROJECT_DIR GATE_SET 2>/dev/null || true
 mkdir -p "$TMP/home" "$TDD_STATE_DIR"
 export HOME="$TMP/home"
 SID="b-cli-gate"
@@ -34,16 +34,24 @@ payload() { # $1=command  $2=session(optional)
   '
 }
 
+gate_env() {
+  env -u ZENSU_MCP_GATE -u ZENSU_API_URL -u ZENSU_CONFIG -u ZENSU_PLUGIN_ROOT CLAUDE_PLUGIN_ROOT="$ROOT" "$@"
+}
+
 # gate <label> <command> <expected-rc> [session]
 gate() { # expected-rc: 2 = DENY, 0 = ALLOW
   local label="$1" cmd="$2" exp="$3" sid="${4:-$SID}" rc
-  payload "$cmd" "$sid" "${5:-}" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" pre-bash-zensu-gate.sh >/dev/null 2>&1
+  payload "$cmd" "$sid" "${5:-}" | gate_env ${GATE_SET:+"$GATE_SET"} bash "$SHIM" pre-bash-zensu-gate.sh >/dev/null 2>&1
   rc=$?
   if [ "$rc" -eq "$exp" ]; then
     ok "$label -> rc=$exp"
   else
     bad "$label -> got rc=$rc, expected rc=$exp"
   fi
+}
+
+window() {
+  gate_env ${GATE_SET:+"$GATE_SET"} bash "$LOG" "$@" >/dev/null 2>&1
 }
 
 gate "capture start in direct mode" "zensu ai-work start --id goal --title agreed" 0
@@ -75,23 +83,47 @@ gate "B5b env-prefix mutation"                 "FOO=bar zensu features create --
 
 # 2) Same mutation INSIDE an open workflow window that declared create_feature -> ALLOW
 WS="wf-$SID"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --workflow-begin --tools "create_feature" --session "$WS" >/dev/null 2>&1
+window --workflow-begin --tools "create_feature" --session "$WS"
 gate "B2 mutation inside declared workflow"        "zensu features create --name X" 0 "$WS"
 gate "B2b out-of-scope mutation in workflow -> DENY" "zensu security classify f1 --classification confidential" 2 "$WS"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --workflow-end --session "$WS" >/dev/null 2>&1
+window --workflow-end --session "$WS"
 gate "B2c mutation after workflow-end -> DENY"     "zensu features create --name X" 2 "$WS"
 
 gate "B6a flag between noun and verb -> DENY"            "zensu features --json update f1 --priority high" 2
 gate "B6b --api-url value between noun and verb -> DENY" "zensu features --api-url https://api.zensu.dev update f1 --priority high" 2
 gate "B6c --api-url=value before the noun -> DENY"       "zensu --api-url=https://api.zensu.dev security classify f1 --classification internal" 2
 WU="wf-update-$SID"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --workflow-begin --tools "update_feature" --session "$WU" >/dev/null 2>&1
+window --workflow-begin --tools "update_feature" --session "$WU"
 gate "B6d the flag and --api-url forms resolve to update_feature" "zensu features --json update f1 --priority high && zensu --api-url https://api.zensu.dev features update f1 --priority high && zensu features --api-url https://api.zensu.dev update f1 --priority high" 0 "$WU"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --workflow-end --session "$WU" >/dev/null 2>&1
+window --workflow-end --session "$WU"
 WC="wf-classify-$SID"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --workflow-begin --tools "set_security_classification" --session "$WC" >/dev/null 2>&1
+window --workflow-begin --tools "set_security_classification" --session "$WC"
 gate "B6e the --api-url=value form resolves to set_security_classification" "zensu --api-url=https://api.zensu.dev security classify f1 --classification internal" 0 "$WC"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --workflow-end --session "$WC" >/dev/null 2>&1
+window --workflow-end --session "$WC"
+
+printf '%s' '{"hooks":{"mcpGate":false}}' > "$TMP/gate-off.json"
+ZENSU_MCP_GATE=off gate "B7a a ZENSU_MCP_GATE=off exported by the caller does not reach the gate -> DENY" "zensu features create --name X" 2
+ZENSU_API_URL=http://localhost:8080 gate "B7b a local ZENSU_API_URL exported by the caller does not reach the gate -> DENY" "zensu features create --name X" 2
+ZENSU_CONFIG="$TMP/gate-off.json" gate "B7c a ZENSU_CONFIG exported by the caller does not reach the gate -> DENY" "zensu features create --name X" 2
+WR="wf-root-$SID"
+CLAUDE_PLUGIN_ROOT="$TMP/not-a-plugin-root" window --workflow-begin --tools "create_feature" --session "$WR"
+gate "B7d a CLAUDE_PLUGIN_ROOT exported by the caller does not redirect the workflow window" "zensu features create --name X" 0 "$WR"
+window --workflow-end --session "$WR"
+GATE_SET=ZENSU_MCP_GATE=off gate "B7a2 the same ZENSU_MCP_GATE=off set past the scrub turns the gate off" "zensu features create --name X" 0
+GATE_SET=ZENSU_API_URL=http://localhost:8080 gate "B7b2 the same local ZENSU_API_URL set past the scrub skips the gate" "zensu features create --name X" 0
+GATE_SET="ZENSU_CONFIG=$TMP/gate-off.json" gate "B7c2 the same ZENSU_CONFIG set past the scrub turns the gate off" "zensu features create --name X" 0
+WP="wf-root-past-$SID"
+GATE_SET="CLAUDE_PLUGIN_ROOT=$TMP/not-a-plugin-root" window --workflow-begin --tools "create_feature" --session "$WP"
+gate "B7d2 the same CLAUDE_PLUGIN_ROOT set past the scrub keeps the workflow window closed -> DENY" "zensu features create --name X" 2 "$WP"
+window --workflow-end --session "$WP"
+
+gate "B8a a backtick ends a zensu command" 'zensu features --json` update f1 --priority high' 0
+gate "B8b ( ends a zensu command"          'zensu features --json( update f1 --priority high' 0
+gate "B8c ) ends a zensu command"          'zensu features --json) update f1 --priority high' 0
+gate "B8d ; ends a zensu command"          'zensu features --json; update f1 --priority high' 0
+gate "B8e | ends a zensu command"          'zensu features --json| update f1 --priority high' 0
+gate "B8f & ends a zensu command"          'zensu features --json& update f1 --priority high' 0
+gate "B8g a newline ends a zensu command"  $'zensu features --json\nupdate f1 --priority high' 0
 
 printf 'Result: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

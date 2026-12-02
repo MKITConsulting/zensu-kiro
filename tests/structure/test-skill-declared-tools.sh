@@ -81,8 +81,11 @@ check "D7 the check skips the value of a bare --api-url before the noun and betw
 check "D8 the check skips a --flag=value before the noun the way the write-gate does" \
   "$([ "$(undeclared 'Run `zensu --api-url=https://x security classify <feature-uuid>`.' '')" = set_security_classification ] && echo PASS || echo FAIL)"
 
-check "D9 the check ends a command at the write-gate's command boundaries" \
-  "$([ -z "$(undeclared 'Run `zensu features --json`; update the title by hand.' '')" ] && echo PASS || echo FAIL)"
+ends_at() { [ -z "$(undeclared "Run zensu features --json$1 update the title by hand." '')" ] && echo PASS || echo FAIL; }
+check "D9 the check ends a command at each separator the write-gate splits a line on" "$(all \
+  "$([ "$(ends_at '')" = FAIL ] && echo PASS || echo FAIL)" \
+  "$([ -z "$(undeclared 'Run `zensu features --json`; update the title by hand.' '')" ] && echo PASS || echo FAIL)" \
+  "$(ends_at '`')" "$(ends_at '(')" "$(ends_at ')')" "$(ends_at ';')" "$(ends_at '|')" "$(ends_at '&')")"
 
 check "D10 the check reads a verb that ends a sentence as the bare verb" \
   "$([ "$(undeclared 'Then run zensu features update.' '')" = update_feature ] && echo PASS || echo FAIL)"
