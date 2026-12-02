@@ -14,7 +14,7 @@ bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$*"; }
 
 command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)"; OUTSIDE="$(mktemp -d)"; BARE="$(env -u TMPDIR mktemp -d)"; trap 'rm -rf "$TMP" "$OUTSIDE" "$BARE"' EXIT
 export TDD_STATE_DIR="$TMP/state"
 export ZENSU_PLUGIN_ROOT="$ROOT"
 unset CLAUDE_PROJECT_DIR 2>/dev/null || true
@@ -69,6 +69,42 @@ expect "IMPL, fs_write prod" ALLOW "$(run_gate "$(mk_kiro_write "$SID" fs_write 
 bash "$LOG" --phase RED_FAIL --step s1 --session "$SID" >/dev/null 2>&1
 out="$(printf '%s' "$(mk_kiro_write "$SID" fs_write src/app.js)" | ZENSU_TDD_GATE=off bash "$GATE" 2>/dev/null)"
 case "$out" in *'permissionDecision":"deny"'*) bad "gate OFF bypass -> DENY" ;; *) ok "gate OFF bypass -> ALLOW" ;; esac
+
+bash "$LOG" --phase GREEN_PASS --step s1 --session "$SID" >/dev/null 2>&1
+mkdir -p "$TMP/src"
+: > "$TMP/src/app.js"
+: > "$OUTSIDE/rewrite.md"
+: > "$OUTSIDE/linked.md"
+ln "$OUTSIDE/linked.md" "$OUTSIDE/second-link.md" 2>/dev/null
+ln -s "$TMP/src/app.js" "$OUTSIDE/into-project.md" 2>/dev/null
+ln -s "$TMP/src/new.js" "$OUTSIDE/dangling.md" 2>/dev/null
+ln -s "$TMP/src" "$OUTSIDE/project-dir" 2>/dev/null
+expect "GREEN_PASS, write new temp file outside project" ALLOW "$(run_gate "$(mk_kiro_write "$SID" write "$OUTSIDE/doc.md")")"
+expect "GREEN_PASS, fs_write existing temp file outside project" ALLOW "$(run_gate "$(mk_kiro_write "$SID" fs_write "$OUTSIDE/rewrite.md")")"
+NO_TMPDIR="$(printf '%s' "$(mk_kiro_write "$SID" write "$BARE/doc.md")" | env -u TMPDIR bash "$GATE" 2>/dev/null)"
+case "$NO_TMPDIR" in *'permissionDecision":"deny"'*) NO_TMPDIR=DENY ;; *) NO_TMPDIR=ALLOW ;; esac
+expect "GREEN_PASS, TMPDIR unset, write new mktemp -d file outside project" ALLOW "$NO_TMPDIR"
+expect "GREEN_PASS, write prod in project" DENY "$(run_gate "$(mk_kiro_write "$SID" write src/app.js)")"
+expect "GREEN_PASS, write project file under temp by absolute path" DENY "$(run_gate "$(mk_kiro_write "$SID" write "$TMP/src/app.js")")"
+symlinked() {
+  if [ -L "$OUTSIDE/$1" ]; then
+    expect "$2" DENY "$(run_gate "$(mk_kiro_write "$SID" write "$OUTSIDE/$3")")"
+  else
+    ok "$2 SKIPPED — symlinks unavailable on this platform"
+  fi
+}
+symlinked into-project.md "GREEN_PASS, temp symlink into project" into-project.md
+symlinked dangling.md "GREEN_PASS, dangling temp symlink into project" dangling.md
+symlinked project-dir "GREEN_PASS, temp directory symlinked into project" project-dir/new.js
+symlinked project-dir "GREEN_PASS, dot-dot through a temp symlink into project" project-dir/../app.js
+mkdir -p "$OUTSIDE/sub"
+expect "GREEN_PASS, dot-dot path inside temp stays gated" DENY "$(run_gate "$(mk_kiro_write "$SID" write "$OUTSIDE/sub/../doc.md")")"
+if [ "$(node -e 'process.stdout.write(String(require("fs").statSync(process.argv[1]).nlink))' "$OUTSIDE/second-link.md" 2>/dev/null)" = 2 ]; then
+  expect "GREEN_PASS, hard-linked temp file" DENY "$(run_gate "$(mk_kiro_write "$SID" write "$OUTSIDE/second-link.md")")"
+else
+  ok "GREEN_PASS, hard-linked temp file SKIPPED — hard links unavailable on this platform"
+fi
+expect "GREEN_PASS, temp file in missing directory" DENY "$(run_gate "$(mk_kiro_write "$SID" write "$OUTSIDE/missing/doc.md")")"
 
 printf 'Result: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

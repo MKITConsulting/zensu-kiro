@@ -33,7 +33,7 @@ Execute these phases in order. Present results to the user after each phase and 
 
 **Workflow gate (first + last action).** As the VERY FIRST action, run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-begin --tools "create_product,create_product_vision,bootstrap_from_vision,apply_bootstrap,create_feature,add_subfeature,create_tier,set_feature_tiers,create_user_journey,create_journey_step,split_feature,update_feature,deprecate_feature,set_security_classification,update_bootstrap_step,generate_claude_md,generate_threat_model,analyze_feature_security"`. This marks the Zensu product workflow active so the CLI write-gate (`hooks.mcpGate`, default-on) recognizes this skill's `zensu products create` / `zensu products vision-create` / `zensu products bootstrap-apply` / `zensu features create` commands as workflow-driven rather than freelance and does not block them. As the VERY LAST action (after Phase 4, or on early exit), run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-end`.
 
-**Free text on the command line.** Titles, names, slugs and personas come from the plan and the user, and `--children`, `--tiers` and `--result` carry JSON built from them. Pass each such value as one single-quoted argument and write every `'` inside it as `'\''`. Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`. The plan always goes through a temporary file with `--content-file`, written as Phase 1 step 3 shows; a large decomposition JSON may go the same way with `--result-file`.
+**Free text on the command line.** Titles, names, slugs and personas come from the plan and the user, and `--children`, `--tiers` and `--result` carry JSON built from them. Pass each such value as one single-quoted argument and write every `'` inside it as `'\''`. Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`. The plan always reaches `--content-file` as a file: the plan file the user gave, or a temporary file written as Phase 1 step 3 shows. The Kiro CLI write-gate reads the whole command line as commands, quoted text and heredoc bodies included, so Phase 2 step 4 sends a decomposition JSON that names a `zensu` command, or reaches 100 KiB, through `--result-file` instead of `--result`.
 
 ### Phase 1: Product & Vision Setup
 
@@ -51,7 +51,16 @@ Execute these phases in order. Present results to the user after each phase and 
      --content-file "$f" --source import
    ```
 
-   Never write the plan with `echo` or an unquoted heredoc. The Kiro CLI write-gate also reads heredoc text as commands, so when the plan names a `zensu` command, write it with the file-write tool to a temporary path outside the project instead, pass that path, and delete the file afterwards. `--content-file` needs zensu-cli 0.22.0 or later: when the CLI rejects it as an unknown flag, create no vision, never fall back to `--content`, and ask the user to upgrade.
+   Never write the plan with `echo` or an unquoted heredoc. The heredoc puts the plan on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So a pasted plan that names a `zensu` command, or reaches 100 KiB, takes the file-write route to a temporary path outside the project, deleted afterwards: run `mktemp -d` and keep the private directory it prints, write the plan to `plan.md` inside it with the file-write tool, then run in one shell call:
+
+   ```bash
+   d='<dir>'
+   trap 'rm -f -- "$d/plan.md"; rmdir -- "$d"' EXIT
+   zensu products vision-create --product <product-id> --title '<vision-title>' \
+     --content-file "$d/plan.md" --source import
+   ```
+
+   `--content-file` needs zensu-cli 0.22.0 or later: when the CLI rejects it as an unknown flag, create no vision, never fall back to `--content`, and ask the user to upgrade.
 4. Save the returned product_id and vision_id for subsequent steps
 
 ### Phase 2: Feature Extraction & Bootstrap
@@ -64,7 +73,15 @@ Execute these phases in order. Present results to the user after each phase and 
    - **Security classification**: public (no sensitive data), internal (standard auth), confidential (PII/financial), restricted (health/credentials/regulatory)
    - **Estimated effort**: S (hours-1 day), M (2-3 days), L (1-2 weeks), XL (2+ weeks, consider splitting)
 3. Present the decomposition to the user for review
-4. Run `zensu products bootstrap-apply <vision-id> --result '<json>'` with the structured JSON containing components and features
+4. Run `zensu products bootstrap-apply <vision-id> --result '<json>'` with the structured JSON containing components and features. When that JSON names a `zensu` command, or reaches 100 KiB, take the Phase 1 step 3 file-write route instead: write the JSON to `result.json` in a fresh `mktemp -d` directory with the file-write tool, then run in one shell call:
+
+   ```bash
+   d='<dir>'
+   trap 'rm -f -- "$d/result.json"; rmdir -- "$d"' EXIT
+   zensu products bootstrap-apply <vision-id> --result-file "$d/result.json"
+   ```
+
+   `--result-file` reads up to 4 MiB.
 5. Report the created entities (component count, feature count, features by priority). Bootstrapped features start at `planned` with **no revision baseline** — there is nothing built yet to capture; a feature gets its v1 revision at implement-time (`/zensu-implement`), or at discovery if `/zensu-ghost-scan` later finds it already built
 
 ### Phase 3: Post-Bootstrap Setup (5 Steps)

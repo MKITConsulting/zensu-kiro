@@ -108,12 +108,27 @@ required type, with that type as every `<type>` and `--doc-type`:
    to the doc type's focus and audience. Do NOT condense the context metadata
    into `## Purpose / ## Source files / ## Security / ## Notes` sections — that
    metadata dump is the exact failure this step prevents.
-4. Publish with `zensu wiki create --product <product-id> --title <title> --content <markdown>`
-   (plus `--entity-type`, `--entity-id`, `--doc-type`, `--audience`).
+4. **Publish.** A doc often names `zensu` commands, and the Kiro CLI write-gate reads the
+   whole command line as commands, quoted text and heredoc bodies included, so the markdown
+   never goes on it. Write it to a temporary path outside the project, deleted afterwards:
+   run `mktemp -d` and keep the private directory it prints, write the markdown to `doc.md`
+   inside it with the file-write tool, then publish in one shell call:
+
+   ```bash
+   d='<dir>'
+   trap 'rm -f -- "$d/doc.md"; rmdir -- "$d"' EXIT
+   zensu wiki create --product <product-id> --title '<title>' --content-file "$d/doc.md" \
+     --entity-type feature --entity-id <feature-uuid> --doc-type <type> --audience <audience>
+   ```
+
+   `--content-file` reads the markdown from its file (up to 256 KiB), so its backtick spans,
+   `$` signs and quotes never pass through the shell. Pass the title as one single-quoted
+   argument and write every `'` inside it as `'\''`. The title stays on the command line, so
+   it never names a `zensu` command: describe the command in words instead.
 
 Then register the doc with `zensu link docs <feature-uuid>` (updates the feature's docs score):
 - `--doc-type` (required): the required type this pass documents, one of user_facing | api_reference | tutorial | adr | internal | release_notes | migration_guide | overview
-- `--title` (optional): Document title
+- `--title` (optional): Document title, single-quoted like the wiki title and naming no `zensu` command
 - `--file` (optional): Path to the doc file
 - `--external-url` (optional): External URL
 - `--audience` (optional): end_user | developer | admin | internal; pass the audience the guide's table gives the type

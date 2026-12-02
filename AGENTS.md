@@ -37,10 +37,21 @@ plugin.
   - `pre-edit-tdd-reminder.sh` — accepts `write`/`fs_write`/`fsWrite`, extracts
     `tool_input.path`, envelope scan only for `apply_patch`/pathless payloads
     (pinned by `test-gate-kiro-payloads.sh`). Path handling is multi-file: one
-    batch classification pass (state/zensu/other, normalized + realpath) feeds
-    the ordered checks state-deny (both modes) → vanilla bypass (frozen state
-    flag) → zensu exemption → FSM rules (pinned by
-    `test-tdd-vanilla-mode.sh`).
+    batch classification pass (state/zensu/tmp/other, normalized + realpath)
+    feeds the ordered checks state-deny (both modes) → vanilla bypass (frozen
+    state flag) → zensu exemption → temp exemption → FSM rules (pinned by
+    `test-tdd-vanilla-mode.sh`). The temp exemption lets the file-write route
+    for skill free text run in every TDD phase: it covers a path outside the
+    project under a temp root — the shell's `$TMPDIR` (else `/tmp`), converted
+    with `cygpath` like the payload paths on Git Bash, the macOS per-user temp
+    directory (`getconf DARWIN_USER_TEMP_DIR`, where macOS `mktemp -d` writes
+    whatever `$TMPDIR` says), `os.tmpdir()` and `/tmp` — whose parent
+    directory exists and whose leaf is absent or a regular file with one
+    link, so a symlink or hard link into the project stays gated. A path with
+    a `..` segment never takes the exemption: the check collapses `..` before
+    it resolves links, while the kernel follows a link first (pinned by
+    `test-gate-kiro-payloads.sh`, whose link cases skip where the platform
+    cannot create links).
   - `pre-bash-zensu-gate.sh` — the CLI write-gate, wired on the `shell`/
     `execute_bash` tool: parses `zensu <noun> <verb>` invocations from the
     command (anchored on `basename == zensu`), maps each via
@@ -124,6 +135,29 @@ plugin.
   where it does not exist. Installed skills and agents are cited at their
   `~/.kiro/skills/` and `~/.kiro/agents/` locations (pinned by
   `tests/structure/test-shipped-doc-citations.sh`).
+- Skill free text that a `zensu` file flag reads goes through a quoted heredoc
+  upstream. The Kiro CLI write-gate tracks no quoting: it reads the whole
+  command line, quoted arguments and heredoc bodies included, splits it at
+  newlines, backticks, parentheses, `$(`, `;`, `|` and `&`, and takes every
+  piece that starts with `zensu <noun>` as a command of its own. The host may
+  also pass the command line as one argument, which Linux caps at 128 KiB. So
+  where free text can name a `zensu` command, or reaches 100 KiB, the port
+  takes the file-write route: `mktemp -d` makes a private directory, the
+  file-write tool writes the file inside it (the TDD edit gate's temp
+  exemption admits that path in every phase), and one shell call runs the
+  `zensu` command with the file and removes the file and the directory on exit.
+  That holds always for a doc (implement Step 6, M5, M20 and M21 of
+  `test-implement-skill.sh`; `docs/documentation-guide.md`, G8 and G10 of
+  `test-doc-generation-guidance.sh`), and for a plan or JSON that names a
+  command or reaches that size (bootstrap Phases 1 and 2, B13, B21, B26 and B27
+  of `test-bootstrap-skill.sh`; ghost-scan Phase 3, G21, G22, G26 and G27 of
+  `test-ghost-scan-skill.sh`). A title stays on the command line, so it never
+  names a `zensu` command. An agent with no file-write tool, such as
+  `zensu-plm`, runs without the CLI write-gate and keeps the quoted heredoc for
+  a doc under 100 KiB (G9 of `test-doc-generation-guidance.sh`). The
+  security-review skill keeps the heredoc and words such an operation instead
+  (M18 of `test-security-review-skill.sh`). Re-apply this delta when
+  re-syncing these files from upstream.
 
 ## Version bumps
 

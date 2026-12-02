@@ -34,7 +34,7 @@ Execute these phases in order. Present results to the user after each phase and 
 
 **Workflow gate (first + last action).** As the VERY FIRST action, run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-begin --tools "ghost_scan,ghost_apply,ghost_batch_review,create_feature,add_subfeature,create_user_journey,create_journey_step,split_feature,link_test,generate_claude_md"`. This marks the Zensu product workflow active so the CLI write-gate (`hooks.mcpGate`, default-on) recognizes this skill's `zensu ghost apply` / `zensu features create` commands as workflow-driven rather than freelance and does not block them. As the VERY LAST action (after the final phase, or on early exit), run `bash "$(cat "$HOME/.zensu/plugin-root")/hooks/lib/zensu-log.sh" --workflow-end`.
 
-**Free text on the command line.** Titles, slugs, personas and rejection reasons come from the scanned repository and its plan documents, and `--candidates` and `--components` carry JSON built from them. Pass each such value as one single-quoted argument and write every `'` inside it as `'\''`. Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`. A large candidate JSON may go through a temporary file with `--candidates-file`, written through a heredoc whose delimiter is quoted and carries random hex; when that JSON names a `zensu` command, write the file with the file-write tool instead, because the Kiro CLI write-gate reads heredoc text as commands.
+**Free text on the command line.** Titles, slugs, personas and rejection reasons come from the scanned repository and its plan documents, and `--candidates` and `--components` carry JSON built from them; the repository URL and the branch come from the repository too. Pass each such value as one single-quoted argument and write every `'` inside it as `'\''`. Never put it in double quotes, where the shell runs every backtick span and `$(…)` and expands every `$NAME`. The Kiro CLI write-gate reads the whole command line as commands, quoted text and heredoc bodies included, so JSON that names a `zensu` command never goes on it: Phase 3 step 1 sends such JSON, and JSON of 100 KiB or more, through `--candidates-file` by the file-write route, to a temporary path outside the project, deleted afterwards.
 
 ### Phase 1: Setup & Context
 
@@ -42,7 +42,7 @@ Execute these phases in order. Present results to the user after each phase and 
 2. Run `zensu features list --product <product-id> --json` to load existing feature slugs. There is no `--compact` flag. The CLI reads every page, so the envelope's `data` array holds the whole catalog: each entry's `slug` is what Phase 2 dedups candidates against, and its `title` is what step 3 shows
 3. Show existing features to the user: "These features already exist and will not be suggested again"
 4. Run `zensu journeys list --product <product-id>` to load existing journeys for dedup: "These journeys already exist and will not be re-suggested." This feeds the Phase 2b journey-analyst lens and Phase 5.
-5. **Resume check:** The CLI has no command that lists scans, so ask whether the user has the id of an earlier scan (`zensu ghost scan` prints it when it creates one, and Phase 3 step 3 shows it). If they name one, run `zensu ghost candidates <scan-id> --product <product-id>` to check it: when any entry's `review_status` is still `pending`, ask the user whether to resume that scan at Phase 4 or start a new scan; when none is pending but an `approved` entry's `created_feature_id` is still null, its candidates were approved and never applied, so offer to resume at Phase 4 step 5 (`ghost apply`). A resumed scan skips Phases 2 and 3, so this session has no Phase 2b draft journeys; Phase 5 step 2 drafts them. Without a scan id, go on to step 6
+5. **Resume check:** The CLI has no command that lists scans, so ask whether the user has the id of an earlier scan (`zensu ghost scan` prints it when it creates one, and Phase 3 step 3 shows it). If they name one, run `zensu ghost candidates <scan-id> --product <product-id>` to check it: when any entry's `review_status` is still `pending`, ask the user whether to resume that scan at Phase 4 or start a new scan; when none is pending but an `approved` entry's `created_feature_id` is still null, its candidates were approved and never applied, so offer to resume at Phase 4 step 5 (`ghost apply`); when none is pending and every `approved` entry has a `created_feature_id`, the scan has nothing left to review or apply, so tell the user and go on to step 6. When `zensu ghost candidates` fails, for an unknown id or another product's scan, tell the user that scan cannot be resumed, naming the CLI's error, and go on to step 6. A resumed scan skips Phases 2 and 3, so this session has no Phase 2b draft journeys; Phase 5 step 2 drafts them. Without a scan id, go on to step 6
 6. Confirm the repo path and branch
 
 ### Phase 2: Repo Analysis & Candidate Extraction
@@ -187,7 +187,7 @@ is the house pattern already used by `/zensu-plan-review` and `/zensu-tdd` Phase
 
 ### Phase 3: Create Ghost Scan
 
-1. Run `zensu ghost scan --product <product-id> --repo-url <url> --branch <branch> --candidates '<json>'`. Each candidate carries its three detection arrays — populate all of them, and never omit `detectedTestFiles` or `detectedDocFiles`:
+1. Run `zensu ghost scan --product <product-id> --repo-url '<url>' --branch '<branch>' --candidates '<json>'`. Each candidate carries its three detection arrays — populate all of them, and never omit `detectedTestFiles` or `detectedDocFiles`:
 
    ```json
    {
@@ -201,6 +201,29 @@ is the house pattern already used by `/zensu-plan-review` and `/zensu-tdd` Phase
      "securityClassification": "restricted"
    }
    ```
+
+   Inline `--candidates` suits JSON under 100 KiB that names no `zensu` command. Such JSON may instead go through a temporary file with `--candidates-file`, which spares the `'\''` escaping: write the file in the same shell call, through a heredoc whose delimiter is quoted and carries random hex, and remove it on exit:
+
+   ```bash
+   f="$(mktemp)" || exit 1
+   trap 'rm -f "$f"' EXIT
+   cat >| "$f" <<'ZENSU_TEXT_<hex>'
+   <candidates-json>
+   ZENSU_TEXT_<hex>
+   zensu ghost scan --product <product-id> --repo-url '<url>' --branch '<branch>' \
+     --candidates-file "$f"
+   ```
+
+   Replace `<hex>` with eight random hex digits, new for each call and the same on both lines. Never write the JSON with `echo` or an unquoted heredoc. Both ways put the JSON on the command line, which the Kiro CLI write-gate reads as commands and which the host may pass as one argument, capped at 128 KiB on Linux. So JSON that names a `zensu` command, or reaches 100 KiB, takes the file-write route: run `mktemp -d` and keep the private directory it prints, write the JSON to `candidates.json` inside it with the file-write tool, then run in one shell call:
+
+   ```bash
+   d='<dir>'
+   trap 'rm -f -- "$d/candidates.json"; rmdir -- "$d"' EXIT
+   zensu ghost scan --product <product-id> --repo-url '<url>' --branch '<branch>' \
+     --candidates-file "$d/candidates.json"
+   ```
+
+   `--candidates-file` reads up to 4 MiB. `--components` JSON follows the same rules through `--components-file`: on the file-write route, write it to `components.json` in the same directory, pass `--components-file "$d/components.json"`, and remove it in the same trap.
 
 2. **Pre-submit self-check.** Sum `detectedTestFiles` **and** `detectedDocFiles` across all candidates. If the Phase 2 walk surfaced test or doc files but either sum is 0 — or far below what you saw — the per-candidate mapping is broken: STOP and re-glob each candidate's source dirs (steps 6–7) before submitting. Importing source without its tests or docs understates real maturity and skews release gates.
 3. Output: "Scan {scan-id} created with {n} candidates ({x} high, {y} medium, {z} low confidence), {t} tests and {d} docs mapped across candidates. Ready for review. Keep the scan id {scan-id}: Phase 1 step 5 resumes this review from it in a later session."

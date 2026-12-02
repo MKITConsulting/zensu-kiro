@@ -125,6 +125,7 @@ fi
 SD="$(dirname "$STATE_FILE")"
 SD2="$(dirname "$(zensu_rounds_counter_file "$SESSION_ID")")"
 PD="${CLAUDE_PROJECT_DIR:-.}"
+TR="${TMPDIR:-/tmp}"
 # MSYS/Git-Bash host (Windows): the shell auto-converts SOME POSIX-form paths
 # (env values) to native form when spawning native node, while stdin content
 # passes through untouched — the two sides of the prefix comparison would then
@@ -136,11 +137,14 @@ if command -v cygpath >/dev/null 2>&1; then
   SD="$(cygpath -m "$SD" 2>/dev/null || printf '%s' "$SD")"
   SD2="$(cygpath -m "$SD2" 2>/dev/null || printf '%s' "$SD2")"
   PD="$(cygpath -m "$PD" 2>/dev/null || printf '%s' "$PD")"
+  TR="$(cygpath -m "$TR" 2>/dev/null || printf '%s' "$TR")"
 fi
-CLASSES="$(printf '%s' "$FILES" | SD="$SD" SD2="$SD2" PD="$PD" node -e '
+CLASSES="$(printf '%s' "$FILES" | SD="$SD" SD2="$SD2" PD="$PD" TR="$TR" node -e '
   const path = require("path");
   const fs = require("fs");
+  const os = require("os");
   const lownorm = p => path.posix.normalize(String(p).replace(/\\/g, "/").replace(/^\/([a-zA-Z])(\/|$)/, "$1:$2")).toLowerCase();
+  const dirkey = p => lownorm(p).replace(/\/+$/, "") + "/";
   const realdir = p => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
   const realfile = p => {
     try { return fs.realpathSync(p); }
@@ -154,13 +158,29 @@ CLASSES="$(printf '%s' "$FILES" | SD="$SD" SD2="$SD2" PD="$PD" node -e '
   process.stdin.on("end", () => {
     const stateDirs = [process.env.SD, process.env.SD2].filter(Boolean)
       .map(d => lownorm(realdir(path.resolve(base, d))) + "/");
+    const project = dirkey(realdir(path.resolve(base)));
+    const darwinTmp = () => {
+      if (process.platform !== "darwin") return "";
+      try { return require("child_process").execFileSync("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim(); }
+      catch (_) { return ""; }
+    };
+    const tmpRoots = [process.env.TR, darwinTmp(), os.tmpdir(), "/tmp"].filter(Boolean).map(d => dirkey(realdir(d))).filter(d => d !== "/");
+    const freshTmp = (abs, fAbs) => {
+      if (!tmpRoots.some(d => fAbs.indexOf(d) === 0) || fAbs.indexOf(project) === 0) return false;
+      try { fs.realpathSync(path.dirname(abs)); } catch (_) { return false; }
+      try { const st = fs.lstatSync(abs); return st.isFile() && st.nlink === 1; }
+      catch (e) { return e.code === "ENOENT"; }
+    };
     const out = s.split("\n").filter(Boolean).map(fpRaw => {
       const f = lownorm(fpRaw);
-      const fAbs = lownorm(realfile(path.resolve(base, fpRaw)));
+      const abs = path.resolve(base, fpRaw);
+      const fAbs = lownorm(realfile(abs));
       if (f.indexOf("/.zensu/state/") >= 0 || f.indexOf(".zensu/state/") === 0
           || stateDirs.some(d => fAbs.indexOf(d) === 0 || f.indexOf(d) === 0)) return "state";
       if ((f.indexOf("/.zensu/") >= 0 || f.indexOf(".zensu/") === 0)
           && fAbs.indexOf("/.zensu/") >= 0) return "zensu";
+      const dotdot = /(^|\/)\.\.(\/|$)/.test(String(fpRaw).replace(/\\/g, "/"));
+      if (!dotdot && freshTmp(abs, fAbs)) return "tmp";
       return "other";
     });
     process.stdout.write(out.join("\n"));
@@ -238,7 +258,7 @@ while IFS= read -r FILE_PATH; do
   [ -z "$FILE_PATH" ] && continue
   FILE_IDX=$((FILE_IDX + 1))
   CLASS="$(printf '%s\n' "$CLASSES" | sed -n "${FILE_IDX}p")"
-  [ "$CLASS" = "zensu" ] && continue
+  case "$CLASS" in zensu|tmp) continue ;; esac
   IS_TEST_PATH=$(tdd_is_test_path "$FILE_PATH")
   if ! decide_allow_file "$IS_TEST_PATH"; then
     DENIED_FILE="$FILE_PATH"
