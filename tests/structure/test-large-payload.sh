@@ -10,6 +10,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$ROOT/tests/structure/lib/gate-env.sh"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$*"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$*"; }
@@ -57,9 +58,18 @@ node -e '
     tool_input: { command: "zensu features create --name X --description " + filler }
   }));
 ' "$BIG" "$TMP"
-env -u ZENSU_PLUGIN_ROOT bash "$SHIM" pre-bash-zensu-gate.sh < "$BIG" >"$TMP/o" 2>"$TMP/e"
+cli_gate() {
+  gate_scrubbed "$@" bash "$SHIM" pre-bash-zensu-gate.sh < "$BIG" >"$TMP/o" 2>"$TMP/e"
+}
+cli_gate
 RC=$?
 [ "$RC" -eq 2 ] && ok "CLI gate denies 3MiB mutation command" || bad "CLI gate rc=$RC on 3MiB payload (expected 2) — large-payload bypass"
+ZENSU_MCP_GATE=off cli_gate
+RC=$?
+[ "$RC" -eq 2 ] && ok "a ZENSU_MCP_GATE=off exported by the caller does not reach the 3MiB CLI-gate call -> DENY" || bad "CLI gate rc=$RC with a caller-exported ZENSU_MCP_GATE=off (expected 2)"
+cli_gate ZENSU_MCP_GATE=off
+RC=$?
+[ "$RC" -eq 0 ] && ok "the same ZENSU_MCP_GATE=off set past the scrub turns the CLI gate off" || bad "CLI gate rc=$RC with ZENSU_MCP_GATE=off set past the scrub (expected 0) — the scrub check proves nothing"
 
 # 3) stop enforcer must still block with a 3 MiB stop payload field
 ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
