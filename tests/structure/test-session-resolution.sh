@@ -22,7 +22,7 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; TMP2=""; trap 'rm -rf "$TMP" "$TMP2"' EXIT
 . "$ROOT/tests/structure/lib/gate-env.sh"
-unset "${GATE_SCRUB_VARS[@]}" CLAUDE_SESSION_ID TDD_STATE_DIR
+unset "${GATE_SCRUB_VARS[@]}" CLAUDE_SESSION_ID TDD_STATE_DIR ZENSU_PROJECTS_DIR ZENSU_BASH_START
 export CLAUDE_PLUGIN_ROOT="$ROOT"
 mkdir -p "$TMP/home"
 export HOME="$TMP/home"

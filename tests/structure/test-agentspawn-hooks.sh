@@ -15,7 +15,9 @@ bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$*"; }
 command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-unset CLAUDE_PROJECT_DIR 2>/dev/null || true
+. "$ROOT/tests/structure/lib/gate-env.sh"
+unset "${GATE_SCRUB_VARS[@]}"
+export CLAUDE_PLUGIN_ROOT="$ROOT"
 # This suite covers the default profile; explicit overrides have their own suite.
 unset KIRO_HOME
 mkdir -p "$TMP/home"
@@ -25,7 +27,7 @@ VERSION="$(cat "$ROOT/VERSION")"
 SID="s09-spawn"
 
 payload() { printf '{"session_id":"%s","cwd":"%s"}' "$SID" "$TMP"; }
-run_hook() { printf '%s' "$(payload)" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" "$1" 2>/dev/null; }
+run_hook() { printf '%s' "$(payload)" | bash "$SHIM" "$1" 2>/dev/null; }
 
 # 1) banner
 OUT="$(run_hook session-start-banner.sh)"
