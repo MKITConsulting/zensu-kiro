@@ -16,7 +16,9 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export TDD_STATE_DIR="$TMP/state"
-unset CLAUDE_PROJECT_DIR 2>/dev/null || true
+. "$ROOT/tests/structure/lib/gate-env.sh"
+unset "${GATE_SCRUB_VARS[@]}"
+export CLAUDE_PLUGIN_ROOT="$ROOT"
 mkdir -p "$TMP/home" "$TDD_STATE_DIR"
 export HOME="$TMP/home"
 SID="s10-delegate"
@@ -25,7 +27,7 @@ SHIM="$ROOT/hooks/kiro/kiro-shim.sh"
 mk_subagent() { # $1=agent name
   printf '{"tool_name":"subagent","session_id":"%s","cwd":"%s","tool_input":{"agent":"%s","prompt":"PRE-MERGED FINDINGS (fan-out): 1. src/x.js:3 bug"},"tool_response":{"output":"report done"}}' "$SID" "$TMP" "$1"
 }
-run_hook() { printf '%s' "$1" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" post-review-tdd-delegate.sh 2>/dev/null; }
+run_hook() { printf '%s' "$1" | bash "$SHIM" post-review-tdd-delegate.sh 2>/dev/null; }
 
 # 1) fires when the spawned agent is zensu-code-reviewer (tolerant tool_input scan)
 OUT="$(run_hook "$(mk_subagent zensu-code-reviewer)")"
@@ -59,7 +61,7 @@ OUT="$(run_hook "$(mk_subagent zensu-code-reviewer)")"
 printf '%s' "$OUT" | grep -q '\\n' && bad "directive contains literal backslash-n" || ok "directive uses real newlines"
 
 # 4) max-rounds convergence hands off to /zensu-self-review (selfReview default on)
-for i in 3 4 5 6; do OUT="$(run_hook "$(mk_subagent zensu-code-reviewer)")"; done
+for _ in 3 4 5 6; do OUT="$(run_hook "$(mk_subagent zensu-code-reviewer)")"; done
 printf '%s' "$OUT" | grep -qi "convergence" && ok "max-rounds convergence reached" || bad "no convergence message: '$OUT'"
 printf '%s' "$OUT" | grep -q "/zensu-self-review" && ok "convergence routes to /zensu-self-review" || bad "convergence lacks /zensu-self-review"
 
