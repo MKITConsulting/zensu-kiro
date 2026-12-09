@@ -15,7 +15,9 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export TDD_STATE_DIR="$TMP/state"
-unset CLAUDE_PROJECT_DIR 2>/dev/null || true
+. "$ROOT/tests/structure/lib/gate-env.sh"
+unset "${GATE_SCRUB_VARS[@]}"
+export CLAUDE_PLUGIN_ROOT="$ROOT"
 mkdir -p "$TDD_STATE_DIR"
 # This case tests strict RED_FAIL denial, independently of user configuration.
 export ZENSU_CONFIG="$TMP/strict-config.json"
@@ -29,13 +31,13 @@ mk_kiro_write() { # $1=path
 }
 
 # Seed: armed session in RED_FAIL for step s1 (prod edits must be denied).
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --phase RED_WRITE --step s1 --session "$SID" >/dev/null 2>&1
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --phase RED_FAIL --step s1 --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
+bash "$LOG" --phase RED_WRITE --step s1 --session "$SID" >/dev/null 2>&1
+bash "$LOG" --phase RED_FAIL --step s1 --session "$SID" >/dev/null 2>&1
 
 # 1) deny -> exit 2, reason on stderr (plain text, not JSON), stdout empty
 OUT="$TMP/out"; ERR="$TMP/err"
-printf '%s' "$(mk_kiro_write src/app.js)" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" pre-edit-tdd-reminder.sh >"$OUT" 2>"$ERR"
+printf '%s' "$(mk_kiro_write src/app.js)" | bash "$SHIM" pre-edit-tdd-reminder.sh >"$OUT" 2>"$ERR"
 RC=$?
 [ "$RC" -eq 2 ] && ok "deny exit code 2" || bad "deny exit code: got $RC, expected 2"
 grep -q "TDD-Phase-Gate" "$ERR" && ok "deny reason on stderr" || bad "stderr lacks deny reason: $(cat "$ERR")"
@@ -43,18 +45,18 @@ grep -q "permissionDecision" "$ERR" && bad "stderr still contains raw JSON schem
 [ -s "$OUT" ] && bad "stdout not empty on deny: $(cat "$OUT")" || ok "stdout empty on deny"
 
 # 2) allowed (test path) -> exit 0, silent
-printf '%s' "$(mk_kiro_write src/app.test.js)" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" pre-edit-tdd-reminder.sh >"$OUT" 2>"$ERR"
+printf '%s' "$(mk_kiro_write src/app.test.js)" | bash "$SHIM" pre-edit-tdd-reminder.sh >"$OUT" 2>"$ERR"
 RC=$?
 [ "$RC" -eq 0 ] && ok "allow exit code 0" || bad "allow exit code: got $RC, expected 0"
 [ -s "$ERR" ] && bad "stderr not empty on allow: $(cat "$ERR")" || ok "stderr empty on allow"
 
 # 3) ZENSU_TDD_GATE=off bypass -> exit 0
-printf '%s' "$(mk_kiro_write src/app.js)" | env -u ZENSU_PLUGIN_ROOT ZENSU_TDD_GATE=off bash "$SHIM" pre-edit-tdd-reminder.sh >"$OUT" 2>"$ERR"
+printf '%s' "$(mk_kiro_write src/app.js)" | ZENSU_TDD_GATE=off bash "$SHIM" pre-edit-tdd-reminder.sh >"$OUT" 2>"$ERR"
 RC=$?
 [ "$RC" -eq 0 ] && ok "gate-off bypass exit 0" || bad "gate-off bypass: got $RC, expected 0"
 
 # 4) unknown wrapped script -> fail-open exit 0 (never break the host session)
-printf '%s' "$(mk_kiro_write src/app.js)" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" no-such-hook.sh >"$OUT" 2>"$ERR"
+printf '%s' "$(mk_kiro_write src/app.js)" | bash "$SHIM" no-such-hook.sh >"$OUT" 2>"$ERR"
 RC=$?
 [ "$RC" -eq 0 ] && ok "unknown script fail-open exit 0" || bad "unknown script: got $RC, expected 0"
 
@@ -69,12 +71,12 @@ cp "$ROOT/hooks/kiro/kiro-shim.sh" "$SBX/hooks/kiro/"
 STUB="$SBX/hooks/zz-f05-broken-stub.sh"
 printf '#!/bin/bash\necho "diagnostic noise" >&2\nexit 2\n' > "$STUB"
 chmod +x "$STUB" "$SBX/hooks/kiro/kiro-shim.sh"
-printf '%s' "$(mk_kiro_write src/app.js)" | env -u ZENSU_PLUGIN_ROOT bash "$SBX/hooks/kiro/kiro-shim.sh" zz-f05-broken-stub.sh >"$OUT" 2>"$ERR"
+printf '%s' "$(mk_kiro_write src/app.js)" | bash "$SBX/hooks/kiro/kiro-shim.sh" zz-f05-broken-stub.sh >"$OUT" 2>"$ERR"
 RC=$?
 [ "$RC" -eq 0 ] && ok "broken wrapped script fails open (rc 0, not accidental deny)" || bad "broken script rc=$RC (accidental deny!)"
 grep -q "diagnostic noise" "$ERR" && ok "raw branch passes stderr through" || bad "raw branch swallowed stderr"
 printf '#!/bin/bash\nif [ broken-syntax\n' > "$STUB"
-printf '%s' "$(mk_kiro_write src/app.js)" | env -u ZENSU_PLUGIN_ROOT bash "$SBX/hooks/kiro/kiro-shim.sh" zz-f05-broken-stub.sh >"$OUT" 2>"$ERR"
+printf '%s' "$(mk_kiro_write src/app.js)" | bash "$SBX/hooks/kiro/kiro-shim.sh" zz-f05-broken-stub.sh >"$OUT" 2>"$ERR"
 RC=$?
 [ "$RC" -eq 0 ] && ok "syntax-error wrapped script fails open (rc 0)" || bad "syntax-error script rc=$RC (accidental deny!)"
 

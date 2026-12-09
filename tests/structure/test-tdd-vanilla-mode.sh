@@ -49,7 +49,7 @@ CFG_DEFAULT="$TDD_STATE_DIR/no-such-config.json"
 CFG_VANILLA="$TDD_STATE_DIR/vanilla-config.json"
 printf '%s' '{"hooks":{"tddImplementation":false}}' > "$CFG_VANILLA"
 export ZENSU_CONFIG="$CFG_DEFAULT"
-unset CLAUDE_AGENT_TYPE ZENSU_TDD_GATE ZENSU_TEST_WITNESS ZENSU_CHAIN ZENSU_PLUGIN_ROOT CODEX_PLUGIN_ROOT ZENSU_HOOK_LOG TDD_DISABLE_FLOCK 2>/dev/null || true
+unset CLAUDE_AGENT_TYPE ZENSU_TEST_WITNESS ZENSU_PLUGIN_ROOT CODEX_PLUGIN_ROOT TDD_DISABLE_FLOCK 2>/dev/null || true
 cleanup() { chmod -R u+w "$G4SD" 2>/dev/null; rm -rf "$TDD_STATE_DIR" "$PROJ" "$HOMEDIR" "$G4SD"; }
 trap cleanup EXIT
 
