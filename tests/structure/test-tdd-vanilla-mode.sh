@@ -37,6 +37,8 @@ check() {
 command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 # --- hermetic environment (no CLAUDE_AGENT_TYPE: main-thread chain-state only) --
+. "$PLUGIN_DIR/tests/structure/lib/gate-env.sh"
+unset "${GATE_SCRUB_VARS[@]}"
 export CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR"
 TDD_STATE_DIR="$(mktemp -d)"; export TDD_STATE_DIR
 PROJ="$(mktemp -d)"; export CLAUDE_PROJECT_DIR="$PROJ"
@@ -47,7 +49,7 @@ CFG_DEFAULT="$TDD_STATE_DIR/no-such-config.json"
 CFG_VANILLA="$TDD_STATE_DIR/vanilla-config.json"
 printf '%s' '{"hooks":{"tddImplementation":false}}' > "$CFG_VANILLA"
 export ZENSU_CONFIG="$CFG_DEFAULT"
-unset CLAUDE_AGENT_TYPE ZENSU_TDD_GATE ZENSU_TEST_WITNESS ZENSU_CHAIN ZENSU_PLUGIN_ROOT CODEX_PLUGIN_ROOT ZENSU_HOOK_LOG TDD_DISABLE_FLOCK ZENSU_MCP_GATE 2>/dev/null || true
+unset CLAUDE_AGENT_TYPE ZENSU_TDD_GATE ZENSU_TEST_WITNESS ZENSU_CHAIN ZENSU_PLUGIN_ROOT CODEX_PLUGIN_ROOT ZENSU_HOOK_LOG TDD_DISABLE_FLOCK 2>/dev/null || true
 cleanup() { chmod -R u+w "$G4SD" 2>/dev/null; rm -rf "$TDD_STATE_DIR" "$PROJ" "$HOMEDIR" "$G4SD"; }
 trap cleanup EXIT
 
@@ -187,7 +189,7 @@ no_hang --phase IMPL --step \
 no_hang --workflow-begin --session m4c --tools \
   && check "M4c dangling --tools terminates with rc 2" PASS || check "M4c dangling --tools termination" FAIL
 mkdir -p "$PROJ/.zensu/state" && printf '%s' "$SID_B" > "$PROJ/.zensu/state/session-id-current.txt"
-[ "$(CLAUDE_SESSION_ID= bash "$LOG" --mode 2>/dev/null)" = "vanilla" ] \
+[ "$(CLAUDE_SESSION_ID='' bash "$LOG" --mode 2>/dev/null)" = "vanilla" ] \
   && check "M5 sessionless --mode resolves via session-id-current.txt cache" PASS || check "M5 sessionless --mode cache resolution" FAIL
 rm -f "$PROJ/.zensu/state/session-id-current.txt"
 

@@ -7,6 +7,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$ROOT/tests/structure/lib/gate-env.sh"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$*"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$*"; }
@@ -15,7 +16,7 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export TDD_STATE_DIR="$TMP/state"
-unset CLAUDE_PROJECT_DIR GATE_SET 2>/dev/null || true
+unset GATE_SET 2>/dev/null || true
 mkdir -p "$TMP/home" "$TDD_STATE_DIR"
 export HOME="$TMP/home"
 SID="b-cli-gate"
@@ -35,7 +36,7 @@ payload() { # $1=command  $2=session(optional)
 }
 
 gate_env() {
-  env -u ZENSU_MCP_GATE -u ZENSU_API_URL -u ZENSU_CONFIG -u ZENSU_PLUGIN_ROOT CLAUDE_PLUGIN_ROOT="$ROOT" "$@"
+  gate_scrubbed CLAUDE_PLUGIN_ROOT="$ROOT" "$@"
 }
 
 # gate <label> <command> <expected-rc> [session]
@@ -102,6 +103,8 @@ gate "B6e the --api-url=value form resolves to set_security_classification" "zen
 window --workflow-end --session "$WC"
 
 printf '%s' '{"hooks":{"mcpGate":false}}' > "$TMP/gate-off.json"
+mkdir -p "$TMP/gate-off-project/.zensu"
+cp "$TMP/gate-off.json" "$TMP/gate-off-project/.zensu/config.json"
 ZENSU_MCP_GATE=off gate "B7a a ZENSU_MCP_GATE=off exported by the caller does not reach the gate -> DENY" "zensu features create --name X" 2
 ZENSU_API_URL=http://localhost:8080 gate "B7b a local ZENSU_API_URL exported by the caller does not reach the gate -> DENY" "zensu features create --name X" 2
 ZENSU_CONFIG="$TMP/gate-off.json" gate "B7c a ZENSU_CONFIG exported by the caller does not reach the gate -> DENY" "zensu features create --name X" 2
@@ -109,6 +112,7 @@ WR="wf-root-$SID"
 CLAUDE_PLUGIN_ROOT="$TMP/not-a-plugin-root" window --workflow-begin --tools "create_feature" --session "$WR"
 gate "B7d a CLAUDE_PLUGIN_ROOT exported by the caller does not redirect the workflow window" "zensu features create --name X" 0 "$WR"
 window --workflow-end --session "$WR"
+CLAUDE_PROJECT_DIR="$TMP/gate-off-project" gate "B7e a CLAUDE_PROJECT_DIR exported by the caller does not reach the gate's config -> DENY" "zensu features create --name X" 2
 GATE_SET=ZENSU_MCP_GATE=off gate "B7a2 the same ZENSU_MCP_GATE=off set past the scrub turns the gate off" "zensu features create --name X" 0
 GATE_SET=ZENSU_API_URL=http://localhost:8080 gate "B7b2 the same local ZENSU_API_URL set past the scrub skips the gate" "zensu features create --name X" 0
 GATE_SET="ZENSU_CONFIG=$TMP/gate-off.json" gate "B7c2 the same ZENSU_CONFIG set past the scrub turns the gate off" "zensu features create --name X" 0
@@ -116,6 +120,7 @@ WP="wf-root-past-$SID"
 GATE_SET="CLAUDE_PLUGIN_ROOT=$TMP/not-a-plugin-root" window --workflow-begin --tools "create_feature" --session "$WP"
 gate "B7d2 the same CLAUDE_PLUGIN_ROOT set past the scrub keeps the workflow window closed -> DENY" "zensu features create --name X" 2 "$WP"
 window --workflow-end --session "$WP"
+GATE_SET="CLAUDE_PROJECT_DIR=$TMP/gate-off-project" gate "B7e2 the same CLAUDE_PROJECT_DIR set past the scrub turns the gate off" "zensu features create --name X" 0
 
 gate "B8a a backtick ends a zensu command" 'zensu features --json` update f1 --priority high' 0
 gate "B8b ( ends a zensu command"          'zensu features --json( update f1 --priority high' 0
@@ -124,6 +129,13 @@ gate "B8d ; ends a zensu command"          'zensu features --json; update f1 --p
 gate "B8e | ends a zensu command"          'zensu features --json| update f1 --priority high' 0
 gate "B8f & ends a zensu command"          'zensu features --json& update f1 --priority high' 0
 gate "B8g a newline ends a zensu command"  $'zensu features --json\nupdate f1 --priority high' 0
+gate "B8a2 a zensu mutation after a backtick is judged on its own -> DENY" 'zensu features list --product p` zensu features update f1 --priority high' 2
+gate "B8b2 a zensu mutation after ( is judged on its own -> DENY"          'zensu features list --product p( zensu features update f1 --priority high' 2
+gate "B8c2 a zensu mutation after ) is judged on its own -> DENY"          'zensu features list --product p) zensu features update f1 --priority high' 2
+gate "B8d2 a zensu mutation after ; is judged on its own -> DENY"          'zensu features list --product p; zensu features update f1 --priority high' 2
+gate "B8e2 a zensu mutation after | is judged on its own -> DENY"          'zensu features list --product p| zensu features update f1 --priority high' 2
+gate "B8f2 a zensu mutation after & is judged on its own -> DENY"          'zensu features list --product p& zensu features update f1 --priority high' 2
+gate "B8g2 a zensu mutation after a newline is judged on its own -> DENY"  $'zensu features list --product p\nzensu features update f1 --priority high' 2
 
 printf 'Result: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

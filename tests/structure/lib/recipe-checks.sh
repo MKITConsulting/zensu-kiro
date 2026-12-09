@@ -1,5 +1,7 @@
 #!/bin/bash
 
+. "$PLUGIN_DIR/tests/structure/lib/gate-env.sh"
+
 NL='
 '
 RECIPE_STUB='zensu() {
@@ -63,8 +65,7 @@ same() { [ -f "$1" ] && [ "$(cat "$1"; printf x)" = "$2${NL}x" ]; }
 in_tmp() { case "$1" in "$RECIPE_DIR/tmp/"*) return 0 ;; *) return 1 ;; esac; }
 
 gate_env() {
-  env -u ZENSU_MCP_GATE -u ZENSU_API_URL -u ZENSU_CONFIG -u ZENSU_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
-    HOME="$RECIPE_DIR/gate-home" TDD_STATE_DIR="$RECIPE_DIR/gate-state" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$@"
+  gate_scrubbed HOME="$RECIPE_DIR/gate-home" TDD_STATE_DIR="$RECIPE_DIR/gate-state" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$@"
 }
 gate_rc() {
   CMD="$1" CWD="$RECIPE_DIR" SID="$RECIPE_SESSION" node -e '
