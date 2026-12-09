@@ -16,8 +16,9 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; OUTSIDE="$(mktemp -d)"; BARE="$(env -u TMPDIR mktemp -d)"; trap 'rm -rf "$TMP" "$OUTSIDE" "$BARE"' EXIT
 export TDD_STATE_DIR="$TMP/state"
-export ZENSU_PLUGIN_ROOT="$ROOT"
-unset CLAUDE_PROJECT_DIR 2>/dev/null || true
+export CLAUDE_PLUGIN_ROOT="$ROOT"
+. "$ROOT/tests/structure/lib/gate-env.sh"
+unset "${GATE_SCRUB_VARS[@]}"
 mkdir -p "$TMP/home" "$TDD_STATE_DIR"
 export HOME="$TMP/home"   # isolate ~/.zensu lookups
 SID="s03-kiro-gate"

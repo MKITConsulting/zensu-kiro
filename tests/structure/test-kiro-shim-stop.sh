@@ -16,7 +16,9 @@ command -v node >/dev/null 2>&1 || { echo "node required"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export TDD_STATE_DIR="$TMP/state"
-unset CLAUDE_PROJECT_DIR 2>/dev/null || true
+. "$ROOT/tests/structure/lib/gate-env.sh"
+unset "${GATE_SCRUB_VARS[@]}"
+export CLAUDE_PLUGIN_ROOT="$ROOT"
 mkdir -p "$TMP/home" "$TDD_STATE_DIR"
 export HOME="$TMP/home"
 SID="s07-stop"
@@ -24,15 +26,15 @@ SHIM="$ROOT/hooks/kiro/kiro-shim.sh"
 LOG="$ROOT/hooks/lib/zensu-log.sh"
 
 payload() { printf '{"session_id":"%s","cwd":"%s"}' "$SID" "$TMP"; }
-run_stop() { printf '%s' "$(payload)" | env -u ZENSU_PLUGIN_ROOT bash "$SHIM" stop-chain-enforcer.sh 2>/dev/null; }
+run_stop() { printf '%s' "$(payload)" | bash "$SHIM" stop-chain-enforcer.sh 2>/dev/null; }
 
 # 0) inactive session -> silent allow
 OUT="$(run_stop)"; RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "inactive session: silent exit 0" || bad "inactive: rc=$RC out='$OUT'"
 
 # 1) implComplete && !chainDone -> block JSON passthrough on stdout
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
 OUT="$(run_stop)"; RC=$?
 [ "$RC" -eq 0 ] && ok "block exit 0" || bad "block rc=$RC, expected 0"
 printf '%s' "$OUT" | grep -q '"decision":"block"' && ok "stop emits decision:block" || bad "no block decision: '$OUT'"
@@ -41,13 +43,13 @@ printf '%s' "$OUT" | grep -q "subagent" && ok "reason speaks Kiro (subagent tool
 printf '%s' "$OUT" | grep -qE '\$zensu-|Codex' && bad "reason still Codex-flavored" || ok "reason free of Codex-isms"
 
 # 2) two-stage terminus: codeReviewDone -> directive must route to /zensu-self-review
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --code-review-done --session "$SID" >/dev/null 2>&1
+bash "$LOG" --code-review-done --session "$SID" >/dev/null 2>&1
 OUT="$(run_stop)"
 printf '%s' "$OUT" | grep -q '"decision":"block"' && ok "post-review stop still blocks" || bad "post-review stop did not block"
 printf '%s' "$OUT" | grep -q "/zensu-self-review" && ok "directive names /zensu-self-review" || bad "directive lacks /zensu-self-review: '$OUT'"
 
 # 3) chainDone -> silent allow
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --chain-done --session "$SID" >/dev/null 2>&1
+bash "$LOG" --chain-done --session "$SID" >/dev/null 2>&1
 OUT="$(run_stop)"; RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "chainDone: silent exit 0" || bad "chainDone: rc=$RC out='$OUT'"
 
@@ -55,10 +57,10 @@ OUT="$(run_stop)"; RC=$?
 #     has to clear implComplete/chainDone/codeReviewDone and the .stopblocks
 #     budget left over from chain 1, or the backstop is a silent no-op for
 #     every later chain.
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
 OUT="$(run_stop)"; RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "chain 2 armed: stop allowed before implComplete" || bad "chain 2 pre-complete stop wrong: rc=$RC out present"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
 OUT="$(run_stop)"
 printf '%s' "$OUT" | grep -q '"decision":"block"' && ok "chain 2: stop blocks again after re-begin" || bad "chain 2 unenforced (stale chainDone survived --tdd-begin)"
 printf '%s' "$OUT" | grep -q "/zensu-self-review" && bad "chain 2 wrongly resumed at self-review stage (stale codeReviewDone)" || ok "chain 2 starts at reviewer stage (codeReviewDone cleared)"
@@ -69,10 +71,10 @@ printf '%s' "$OUT" | grep -q "/zensu-self-review" && bad "chain 2 wrongly resume
 #     at round 1; a carried-over counter would converge the chain prematurely)
 mkdir -p "$TMP/.zensu/state"
 printf '{"count":4}\n' > "$TMP/.zensu/state/rounds-${SID}.json"
-( cd "$TMP" && CLAUDE_PROJECT_DIR="$TMP" ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1 )
+( cd "$TMP" && CLAUDE_PROJECT_DIR="$TMP" bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1 )
 [ -f "$TMP/.zensu/state/rounds-${SID}.json" ] && bad "rounds counter survived --tdd-begin" || ok "rounds counter reset by --tdd-begin"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --chain-done --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
+bash "$LOG" --chain-done --session "$SID" >/dev/null 2>&1
 
 # 3c2) the rounds-counter path must come from ONE shared helper
 #      (zensu_rounds_counter_file in the FSM lib), consumed by BOTH the
@@ -98,10 +100,10 @@ fi
 
 # 4) anti-deadlock budget: a stalled chain stops blocking after the cap
 SID="s07-budget"
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
-ZENSU_PLUGIN_ROOT="$ROOT" bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-begin --session "$SID" >/dev/null 2>&1
+bash "$LOG" --tdd-complete --session "$SID" >/dev/null 2>&1
 BLOCKED=0; RELEASED=0
-for i in $(seq 1 12); do
+for _ in $(seq 1 12); do
   OUT="$(run_stop)"
   if printf '%s' "$OUT" | grep -q '"decision":"block"'; then BLOCKED=$((BLOCKED+1)); else RELEASED=1; break; fi
 done
